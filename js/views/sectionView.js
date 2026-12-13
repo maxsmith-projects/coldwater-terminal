@@ -23,12 +23,13 @@ export function sectionView(el, section, { onOpen } = {}) {
   el.append(head, grid);
 }
 
-// The VIX measures expected volatility, not a price (it usually falls when
-// stocks rise), so it is left out of the breadth count and the average.
-const NOT_IN_BREADTH = new Set(["^VIX"]);
+// Left out of the breadth count and the average: the VIX (expected
+// volatility, which usually falls when stocks rise), the dollar index (a
+// currency, not a market advancing), and monthly economic data.
+const NOT_IN_BREADTH = new Set(["^VIX", "DX-Y.NYB"]);
 
 function counts(tickers) {
-  const counted = tickers.filter(([symbol]) => !NOT_IN_BREADTH.has(symbol));
+  const counted = tickers.filter(([symbol, t]) => !NOT_IN_BREADTH.has(symbol) && t?.frequency !== "monthly");
   const live = counted.map(([, t]) => t).filter((t) => t && t.change != null);
   const up = live.filter((t) => t.change > 0).length;
   const down = live.filter((t) => t.change < 0).length;
@@ -38,13 +39,14 @@ function counts(tickers) {
 // "5 advancing, 3 declining. Average move +0.42%."
 function breadthSummary(tickers) {
   const { live, up, down } = counts(tickers);
-  const allRates = live.length > 0 && live.every((t) => isRate(t.type));
-  const [upWord, downWord] = allRates ? ["rising", "falling"] : ["advancing", "declining"];
+  const mostlyRates = live.filter((t) => isRate(t.type)).length > live.length / 2;
+  const [upWord, downWord] = mostlyRates ? ["rising", "falling"] : ["advancing", "declining"];
 
-  // Averaging a percent change only makes sense for prices, not for yields.
+  // Averaging a percent change only makes sense for prices, not for yields,
+  // and only describes the section when most of it is priced assets.
   const priced = live.filter((t) => !isRate(t.type) && t.changePct != null);
   let average = "";
-  if (priced.length) {
+  if (priced.length && priced.length >= live.length / 2) {
     const avg = priced.reduce((sum, t) => sum + t.changePct, 0) / priced.length;
     average = `<span class="section-avg">Average move <span class="chg ${directionOf(avg)}">${formatPct(avg)}</span></span>`;
   }

@@ -8,7 +8,7 @@ A live market dashboard with a real estate focus: REITs, mortgage rates, Treasur
 
 ## What it does
 
-- **14 market sections, 72 tickers.** Indices, Real Estate (REITs and 30/15-year mortgage rates), Rates & Credit, Commodities, Crypto, Mega Caps, Construction & Homebuilders, Banks, Global Funds, Consumer, Defense, Semiconductors, Transports and Healthcare.
+- **15 market sections, 86 tickers.** Overall Market (S&P 500, Dow, Nasdaq, Russell 2000, VIX, US Dollar Index), Real Estate (REITs, 30/15-year mortgage rates, housing starts and building permits), Rates & Credit (fed funds through the 30-year Treasury, the 2s10s curve spread, investment-grade and high-yield bond ETFs), Commodities, Energy, Crypto, Mega Caps, Construction & Homebuilders, Banks, Global Funds, Consumer, Defense, Semiconductors, Transports and Healthcare.
 - **A card for every ticker:** price, daily change and a 30-day sparkline. Each section opens with a market-breadth bar showing how many tickers are up or down.
 - **A detail panel for every card:** a 1-month, 6-month or 1-year chart, plus the key stats for that type of asset (market cap, P/E, beta, fund size, day and 52-week range). Every stat has a one-line, plain-English explanation.
 - **A Deal Calculator** that underwrites one property: NOI, cap rate, mortgage payment, loan constant, cash flow and cash-on-cash return. It compares the cap rate with the **live 10-year Treasury yield** and pre-fills the loan rate with the **live 30-year mortgage rate**. It also flags negative leverage, which happens when the debt costs more per year than the property yields, so borrowing lowers the cash return.
@@ -23,7 +23,7 @@ A live market dashboard with a real estate focus: REITs, mortgage rates, Treasur
 flowchart LR
     A["GitHub Actions<br/>(hourly on weekdays,<br/>daily on weekends)"] --> B["fetch_data.py"]
     B -->|prices + stats| C["Yahoo Finance<br/>(via yfinance)"]
-    B -->|mortgage rates| D["FRED<br/>(Freddie Mac survey)"]
+    B -->|rates + housing data| D["FRED<br/>(St. Louis Fed)"]
     B --> E["data/market.json<br/>committed to the repo"]
     E --> F["GitHub Pages<br/>static website"]
     F --> G["Visitor's browser"]
@@ -42,7 +42,7 @@ flowchart LR
 | Fetch data on a schedule, not from the browser | Browsers block direct calls to these data sources, and any API keys would be exposed. |
 | Keep the last good data if a fetch fails | If Yahoo is down, the script exits without overwriting the file, so the site keeps working. |
 | One config file drives everything | Adding a ticker is a one-line change that both the script and the website pick up. |
-| One reusable card, panel and chart | The same components serve all 14 sections, so they stay consistent and new views are cheap to add. |
+| One reusable card, panel and chart | The same components serve all 15 sections, so they stay consistent and new views are cheap to add. |
 | Free data sources only | No paid API keys and no recurring cost. |
 
 ## How the project was run
@@ -85,7 +85,7 @@ Opening `index.html` directly from the file system won't work: the browser block
 ```
 index.html, styles.css    page skeleton and dark theme
 js/                       main.js (tabs and routing), cards, detail panel, chart, formatting
-js/views/                 the section view (used by all 14 sections) and the Deal Calculator
+js/views/                 the section view (used by all 15 sections) and the Deal Calculator
 config/sections.json      every section and ticker: the one place to add or remove one
 scripts/fetch_data.py     downloads the data and writes data/market.json
 .github/workflows/        the hourly refresh job
@@ -94,7 +94,7 @@ SPEC.md                   the full project spec and build plan
 
 ## Data and disclaimer
 
-Market data comes from Yahoo Finance (via the unofficial yfinance library) and from FRED (Freddie Mac's weekly mortgage survey). Prices are delayed and may be incomplete. This is a portfolio project, not investment advice.
+Market data comes from Yahoo Finance (via the unofficial yfinance library) and from FRED, the St. Louis Fed's data service (mortgage rates, Treasury yields, the fed funds rate, and housing starts and permits). Prices are delayed and may be incomplete. This is a portfolio project, not investment advice.
 
 ---
 

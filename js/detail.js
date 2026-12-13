@@ -76,8 +76,10 @@ function toggleTip(btn, open) {
 function panelHtml(symbol, t) {
   const change = formatChange(t);
   const showLong = t.longName && t.longName !== t.name;
-  const source = t.type === "mortgage"
-    ? "Source: Freddie Mac weekly mortgage survey, via FRED."
+  const source =
+    t.type === "mortgage" ? "Source: Freddie Mac weekly mortgage survey, via FRED."
+    : t.type === "housing" ? "Source: U.S. Census Bureau, via FRED. Thousands of units at a seasonally adjusted annual rate; released monthly with a lag."
+    : t.source === "fred" ? "Source: Federal Reserve Bank of St. Louis (FRED)."
     : "Source: Yahoo Finance, via yfinance. Prices may be delayed.";
 
   return `
@@ -144,7 +146,7 @@ function drawChart() {
   const prefix = t.type === "index" ? "" : "$";
   lineChart(box, [{ label: t.name, points, color: COLORS[dir] }], {
     format: (v) => formatPrice(v, t.type),
-    tickFormat: isRate(t.type)
+    tickFormat: isRate(t.type) || t.type === "housing"
       ? (v) => formatPrice(v, t.type)
       : (v) => prefix + v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
   });

@@ -2,7 +2,7 @@
 
 ## 1. Summary
 
-A sleek, dark, multi-asset market dashboard, published as a free public website. It shows stocks, indices, rates, commodities, crypto and real estate across 14 tabbed sections. Each ticker appears as a card with its price, daily change and a small sparkline. Clicking a card opens a detail panel with key stats and a 1M/6M/1Y price chart. A Deal Calculator tab compares a property's cap rate against the live 10-year Treasury yield.
+A sleek, dark, multi-asset market dashboard, published as a free public website. It shows stocks, indices, rates, commodities, crypto and real estate across 15 tabbed sections. Each ticker appears as a card with its price, daily change and a small sparkline. Clicking a card opens a detail panel with key stats and a 1M/6M/1Y price chart. A Deal Calculator tab compares a property's cap rate against the live 10-year Treasury yield.
 
 A small Python script fetches the data, and GitHub Actions runs it automatically every hour during market hours. The data comes only from free sources and needs no paid API keys.
 
@@ -41,7 +41,7 @@ A small Python script fetches the data, and GitHub Actions runs it automatically
 |---|---|---|
 | Front end | Plain HTML, CSS and JavaScript | No build tools; easy to explain |
 | Detail chart | Chart.js, loaded from a CDN `<script>` tag | One dependency, no install |
-| Sparklines | Hand-drawn inline SVG (~20 lines of JS) | Lightweight; there are about 75 of them on screen |
+| Sparklines | Hand-drawn inline SVG (~20 lines of JS) | Lightweight; there are about 85 of them across the tabs |
 | Font | Inter (Google Fonts), with tabular numbers | Polished look; numbers line up in columns |
 | Data script | Python 3 + `yfinance` (pandas comes with it) | Free, covers every ticker symbol used here |
 | Mortgage rates | FRED `fredgraph.csv` download (no key needed) | Official Freddie Mac weekly series |
@@ -64,7 +64,7 @@ coldwater-terminal/
 │   ├── chart.js               # lineChart(el, series[]): wraps Chart.js, takes 1+ series
 │   ├── detail.js              # detail panel
 │   └── views/
-│       ├── sectionView.js     # renders any ticker section (used by all 14 tabs)
+│       ├── sectionView.js     # renders any ticker section (used by all 15 tabs)
 │       └── dealCalcView.js    # Deal Calculator tab
 ├── config/
 │   └── sections.json          # SINGLE source of truth: sections, tickers, display names, types
@@ -100,25 +100,29 @@ Every ticker has a `type`, which controls how it is formatted and which stats it
 
 | # | Section (tab label) | Tickers | Type(s) |
 |---|---|---|---|
-| 1 | Overall Market | ^GSPC (S&P 500), ^DJI (Dow), ^IXIC (Nasdaq), ^VIX (VIX) | index |
-| 2 | Real Estate | VNQ, RKT, PLD (industrial), O (retail), AMT (towers), EQR (residential) + 30-yr & 15-yr mortgage rates | etf / stock / mortgage |
-| 3 | Rates & Credit | ^IRX (13-wk), ^FVX (5-yr), ^TNX (10-yr), ^TYX (30-yr) | yield |
-| 4 | Commodities | GLD, SLV, CL=F (crude), HG=F (copper), NG=F (nat gas), LBS=F (lumber), LIT (lithium ETF) | etf / future |
-| 5 | Crypto | BTC-USD, XRP-USD, QNT-USD, XMR-USD, ADA-USD, XLM-USD | crypto |
-| 6 | Mega Caps | AAPL, MSFT, GOOGL, AMZN, META, TSLA, NVDA | stock |
-| 7 | Construction & Homebuilders | DHI, LEN, PHM, SDHC, CAT, VMC | stock |
-| 8 | Banks | JPM, BAC, GS, WFC, MS | stock |
-| 9 | Global Funds | VXUS, EFA, EEM, FXI | etf |
-| 10 | Consumer | WMT, COST, KO, PG, NKE | stock |
-| 11 | Defense | LMT, NOC, RTX, GD | stock |
-| 12 | Semiconductors | NVDA, AMD, TSM, AVGO, SMH | stock / etf |
-| 13 | Transports | IYT, UNP, FDX, UPS | etf / stock |
-| 14 | Healthcare | XLV, UNH, LLY, JNJ | etf / stock |
+| 1 | Overall Market | ^GSPC (S&P 500), ^DJI (Dow), ^IXIC (Nasdaq), ^RUT (Russell 2000), ^VIX (VIX), DX-Y.NYB (US Dollar Index, shown as DXY) | index |
+| 2 | Real Estate | VNQ, RKT, PLD (industrial), O (retail), AMT (towers), MAA (residential; replaced EQR, which has no data after Aug 2026) + 30-yr & 15-yr mortgage rates (FRED, weekly) + housing starts `HOUST` & building permits `PERMIT` (FRED, monthly) | etf / stock / mortgage / housing |
+| 3 | Rates & Credit | `EFFR` (effective fed funds, FRED), ^IRX (13-wk), `DGS2` (2-yr, FRED), ^FVX (5-yr), ^TNX (10-yr), ^TYX (30-yr), `T10Y2Y` (2s10s spread, FRED), LQD (IG corporate bonds), HYG (high yield bonds) | yield / spread / etf |
+| 4 | Commodities | GLD, SLV, CL=F (crude), HG=F (copper), NG=F (nat gas), LBR=F (lumber), LIT (lithium ETF) | etf / future |
+| 5 | Energy | XLE (energy ETF), XOM, CVX | etf / stock |
+| 6 | Crypto | BTC-USD, ETH-USD, XRP-USD, QNT-USD, XMR-USD, ADA-USD, XLM-USD | crypto |
+| 7 | Mega Caps | AAPL, MSFT, GOOGL, AMZN, META, TSLA, NVDA | stock |
+| 8 | Construction & Homebuilders | ITB (home construction ETF), DHI, LEN, PHM, SDHC, CAT, VMC | etf / stock |
+| 9 | Banks | JPM, BAC, GS, WFC, MS | stock |
+| 10 | Global Funds | VXUS, EFA, EEM, FXI | etf |
+| 11 | Consumer | WMT, COST, KO, PG, NKE | stock |
+| 12 | Defense | LMT, NOC, RTX, GD | stock |
+| 13 | Semiconductors | NVDA, AMD, TSM, AVGO, SMH | stock / etf |
+| 14 | Transports | IYT, UNP, FDX, UPS | etf / stock |
+| 15 | Healthcare | XLV, UNH, LLY, JNJ | etf / stock |
 | — | Deal Calc | (calculator; see §7) | — |
 
 Notes:
 - A ticker that appears in more than one section (NVDA) is fetched once and shown in both.
 - Crypto uses Yahoo's `-USD` symbols.
+- FRED series are marked `"source": "fred"` and `"frequency"` (daily / weekly / monthly) in the config. Weekly and monthly cards carry a tag, and their change reads "vs last week" or "Oct vs Sep" (monthly data is released with a lag).
+- Types added after the first build: `spread` (a yield difference, shown in bp, e.g. 2s10s `+14 bp`) and `housing` (thousands of units at a seasonally adjusted annual rate, shown as `1,309K`).
+- Left out of a section's breadth bar and average: ^VIX and the dollar index (not market direction) and monthly economic data. The average move is shown only when most of a section is priced assets.
 - **Check during build step 1:** `LBS=F` (lumber) may be stale on Yahoo, because CME replaced that contract. If it returns no recent data, swap in `LBR=F`, or the `WOOD` ETF as a fallback. Also confirm that `QNT-USD` and `XMR-USD` return data, and drop or replace any symbol that doesn't.
 - **Check during build step 1:** how Yahoo quotes `^TNX`, `^FVX`, `^TYX` and `^IRX` (yield as a percent, e.g. 4.21, or ×10). Convert them so they always display as a percent.
 
@@ -129,7 +133,7 @@ Notes:
 ## 5. Data pipeline
 
 ### `scripts/fetch_data.py`
-1. Read `config/sections.json` and collect the unique Yahoo symbols (about 75).
+1. Read `config/sections.json` and collect the unique symbols (86: 79 from Yahoo, 7 from FRED, marked `"source": "fred"`).
 2. **Price history:** a single `yf.download(symbols, period="1y", interval="1d")` call. From each ticker's daily closes, compute:
    - `price` = latest close (or latest intraday price during market hours)
    - `change` and `changePct` vs the previous close
@@ -332,7 +336,7 @@ User accounts or watchlists · true real-time / streaming prices · news feeds �
 
 ## 10. Definition of done (checked before calling it finished)
 
-- [ ] The live GitHub Pages URL loads in under 2 seconds and shows all 14 sections plus Deal Calc.
+- [ ] The live GitHub Pages URL loads in under 2 seconds and shows all 15 sections plus Deal Calc.
 - [ ] Every ticker shows a price, a % change and a sparkline (or a clear "—" if its source failed).
 - [ ] Yields and mortgage rates show as % with bp changes. Crypto and indices are formatted correctly.
 - [ ] Clicking a card opens the detail panel; the 1M/6M/1Y toggles work; stats with no value are hidden.
@@ -348,7 +352,7 @@ User accounts or watchlists · true real-time / streaming prices · news feeds �
 
 ## 11. How to explain it in an interview (30 seconds)
 
-> "I built a cross-asset market dashboard with real estate as a focus, plus REITs, rates, homebuilders and a deal calculator. A Python script pulls free market data from Yahoo Finance and FRED, GitHub runs it every hour during market hours, and it saves a JSON file that a static website reads, so there's no server to maintain. I scoped it to ship in one day, kept one reusable card design across 14 sections, and made it fail safely: if a data source goes down, the site keeps showing the last good data. The deal calculator ties it together by underwriting a property's cap rate against the live 10-year Treasury and today's mortgage rate."
+> "I built a cross-asset market dashboard with real estate as a focus, plus REITs, rates, homebuilders and a deal calculator. A Python script pulls free market data from Yahoo Finance and FRED, GitHub runs it every hour during market hours, and it saves a JSON file that a static website reads, so there's no server to maintain. I scoped it to ship in one day, kept one reusable card design across 15 sections, and made it fail safely: if a data source goes down, the site keeps showing the last good data. The deal calculator ties it together by underwriting a property's cap rate against the live 10-year Treasury and today's mortgage rate."
 
 Likely follow-up questions to be ready for: why a static site and not a server (cost, simplicity, reliability), where the data comes from and how delayed it is, what cap rate spread means, and what you'd add next (watchlists, alerts, a market-level housing data tab).
 

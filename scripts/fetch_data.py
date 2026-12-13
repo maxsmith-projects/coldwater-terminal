@@ -1,7 +1,7 @@
 """Fetch market data and write data/market.json.
 
 Reads config/sections.json, downloads 1 year of daily prices from Yahoo Finance
-(via yfinance) plus mortgage rates from FRED, and writes one static JSON file
+(via yfinance) plus rates and housing data from FRED, and writes one static JSON file
 that the website reads. If most tickers fail, the old file is left untouched.
 """
 
@@ -116,8 +116,9 @@ def main():
     for section in config["sections"]:
         for t in section["tickers"]:
             meta[t["symbol"]] = t
-    yahoo_syms = [s for s, t in meta.items() if t["type"] != "mortgage"]
-    fred_syms = [s for s, t in meta.items() if t["type"] == "mortgage"]
+    # FRED series are marked "source": "fred" in the config; everything else is Yahoo.
+    fred_syms = [s for s, t in meta.items() if t.get("source") == "fred"]
+    yahoo_syms = [s for s in meta if s not in fred_syms]
 
     print(f"Downloading prices for {len(yahoo_syms)} Yahoo symbols...")
     prices = fetch_yahoo_prices(yahoo_syms)
@@ -126,7 +127,7 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as pool:
         infos = {sym: (stats, long_name) for sym, stats, long_name in pool.map(fetch_info, yahoo_syms)}
 
-    print("Downloading mortgage rates from FRED...")
+    print(f"Downloading {len(fred_syms)} series from FRED...")
     for sym in fred_syms:
         prices[sym] = fetch_fred(sym)
 
@@ -147,6 +148,8 @@ def main():
             "name": t["name"],
             "longName": long_name or t["name"],
             "type": t["type"],
+            "source": t.get("source", "yahoo"),
+            "frequency": t.get("frequency", "daily"),
             "price": entry.get("price"),
             "change": entry.get("change"),
             "changePct": entry.get("changePct"),

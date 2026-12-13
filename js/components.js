@@ -62,7 +62,7 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   card.innerHTML = `
     <span class="card-top">
       <span class="card-title">${esc(name)}</span>
-      ${t?.type === "mortgage" ? '<span class="tag">Weekly</span>' : ""}
+      ${t?.frequency === "weekly" || t?.frequency === "monthly" ? `<span class="tag">${t.frequency === "weekly" ? "Weekly" : "Monthly"}</span>` : ""}
     </span>
     <span class="card-symbol">${esc(shortSymbol)}</span>
     <span class="card-price">${formatPrice(t?.price, t?.type)}</span>
@@ -83,7 +83,7 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
 // ---------- Stats grid (detail panel) ----------
 // Which stats each ticker type shows (SPEC §6). A stat with no value is
 // skipped entirely, never shown as "N/A".
-const ALL = ["stock", "etf", "index", "future", "crypto", "yield", "mortgage"];
+const ALL = ["stock", "etf", "index", "future", "crypto", "yield", "mortgage", "spread", "housing"];
 const TRADED = ["stock", "etf", "index", "future", "crypto"];
 const STATS = [
   {
