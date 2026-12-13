@@ -49,7 +49,10 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   const change = formatChange(t);
   const name = t?.name ?? symbol;
   const shortSymbol = displaySymbol(symbol);
-  if (!hasData) card.classList.add("is-empty");
+  if (!hasData) {
+    card.classList.add("is-empty");
+    card.disabled = true; // nothing to open, so it isn't clickable
+  }
 
   // The change text follows the daily move; the sparkline follows its own
   // 30-day direction, so the line's color always matches its shape.

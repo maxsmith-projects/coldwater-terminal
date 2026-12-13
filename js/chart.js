@@ -45,6 +45,11 @@ function fillGradient({ chart }, color) {
 
 export function lineChart(el, series, { format = String, tickFormat = format } = {}) {
   el._chart?.destroy();
+  // If the Chart.js CDN didn't load, say so instead of breaking the panel.
+  if (typeof Chart === "undefined") {
+    el.innerHTML = `<p class="chart-missing">The chart couldn't load. Check your connection and reopen this panel.</p>`;
+    return null;
+  }
   const canvas = el.querySelector("canvas") ?? el.appendChild(document.createElement("canvas"));
   const multi = series.length > 1;
 

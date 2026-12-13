@@ -19,14 +19,52 @@ const STRIP = [
 const $ = (id) => document.getElementById(id);
 let views = [];
 
-async function init() {
+// Shows skeleton cards, loads the data, then builds the page once.
+// If the data fails to load, shows a message with a Retry button.
+let started = false;
+async function start() {
+  showSkeleton();
   try {
     await loadMarket();
   } catch (err) {
-    $("view").textContent = err.message; // friendly error + retry come in step 5
+    showError(err);
     return;
   }
+  $("view").removeAttribute("aria-busy");
+  if (!started) {
+    started = true;
+    setup();
+  }
+}
 
+function showSkeleton() {
+  const view = $("view");
+  view.setAttribute("aria-busy", "true");
+  const card = `<div class="sk-card" aria-hidden="true">
+    <span class="sk sk-w60"></span><span class="sk sk-w30"></span>
+    <span class="sk sk-price"></span><span class="sk sk-w40"></span><span class="sk sk-spark"></span>
+  </div>`;
+  view.innerHTML = `
+    <div class="sk-head" aria-hidden="true"><span class="sk sk-title"></span><span class="sk sk-bar"></span></div>
+    <div class="card-grid">${card.repeat(10)}</div>
+    <p class="visually-hidden" role="status">Loading market data…</p>`;
+}
+
+function showError(err) {
+  const view = $("view");
+  view.removeAttribute("aria-busy");
+  view.innerHTML = `
+    <div class="load-error" role="alert">
+      <h1>Market data didn't load</h1>
+      <p>The page couldn't fetch the latest prices. Check your internet connection, then try again.</p>
+      <button type="button" class="button" id="retry">Retry</button>
+      <p class="load-error-detail">${esc(err.message)}</p>
+    </div>`;
+  $("retry").addEventListener("click", start);
+  $("retry").focus();
+}
+
+function setup() {
   // The view registry: every tab is one entry here, never hard-coded in the HTML.
   views = [
     ...getMarket().sections.map((s) => ({ id: s.id, label: s.label, render: (el) => sectionView(el, s, { onOpen: openDetail }) })),
@@ -63,8 +101,8 @@ function renderStrip() {
   }).join("");
 }
 
-// "Updated 12 min ago" with a dot that is green while the data is fresh
-// during US market hours, and grey otherwise.
+// While US markets are open: "Updated 12 min ago", with a green dot if the
+// data is under 2 hours old. While closed: "Markets closed · prices as of Fri close".
 function renderStatus() {
   const updated = new Date(getMarket().updatedAt);
   const mins = Math.max(0, Math.round((Date.now() - updated) / 60000));
@@ -73,14 +111,38 @@ function renderStatus() {
     : mins < 60 ? `${mins} min ago`
     : mins < 48 * 60 ? `${Math.round(mins / 60)} hr ago`
     : `on ${updated.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-  const live = mins < 120 && isMarketOpen(new Date());
   const exact = updated.toLocaleString("en-US", {
     timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   });
   const status = $("status");
-  status.title = `Data as of ${exact} ET`;
-  status.innerHTML = `<span>Updated ${ago}</span>
-    <span class="dot${live ? " is-live" : ""}" role="img" aria-label="${live ? "Markets open, data current" : "Markets closed or data delayed"}"></span>`;
+
+  if (isMarketOpen(new Date())) {
+    const live = mins < 120;
+    status.title = `Data as of ${exact} ET`;
+    status.innerHTML = `<span>Updated ${ago}</span>
+      <span class="dot${live ? " is-live" : ""}" role="img" aria-label="${live ? "Data current" : "Data delayed"}"></span>`;
+    return;
+  }
+  const close = lastClose();
+  status.title = `Stocks, funds and rates as of ${close.long}. Crypto trades around the clock and updates with each refresh. Data updated ${exact} ET.`;
+  status.innerHTML = `<span class="status-long">Markets closed · prices as of ${close.short}</span>
+    <span class="status-short">Closed · ${close.short}</span>
+    <span class="dot" role="img" aria-label="Markets closed"></span>`;
+}
+
+// The last US trading session in the data, from the S&P 500's latest date,
+// so weekends and holidays come out right: "Fri close", "today's close".
+function lastClose() {
+  const iso = getTicker("^GSPC")?.history?.at(-1)?.[0];
+  if (!iso) return { short: "last close", long: "the last close" };
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const todayET = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date()); // YYYY-MM-DD
+  const daysAgo = Math.round((Date.parse(todayET) - Date.parse(iso)) / 86_400_000);
+  const long = `${date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} close`;
+  if (daysAgo === 0) return { short: "today's close", long };
+  if (daysAgo < 7) return { short: `${date.toLocaleDateString("en-US", { weekday: "short" })} close`, long };
+  return { short: `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} close`, long };
 }
 
 function isMarketOpen(now) {
@@ -135,4 +197,4 @@ function scrollTabIntoView(smooth = true) {
   }
 }
 
-init();
+start();
