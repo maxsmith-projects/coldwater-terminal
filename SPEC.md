@@ -1,0 +1,378 @@
+# Market Tracker — Spec
+
+## 1. Summary
+
+A sleek, dark, multi-asset market dashboard, published as a free public website. It shows stocks, indices, rates, commodities, crypto and real estate across 14 tabbed sections. Each ticker appears as a card with its price, daily change and a small sparkline. Clicking a card opens a detail panel with key stats and a 1M/6M/1Y price chart. A Deal Calculator tab compares a property's cap rate against the live 10-year Treasury yield.
+
+A small Python script fetches the data, and GitHub Actions runs it automatically every hour during market hours. The data comes only from free sources and needs no paid API keys.
+
+**Purpose:** a resume project for real estate (development/acquisitions) and project management recruiting. It shows that one person can scope, build, ship and explain a complete project: data pipeline, front end, automation and hosting.
+
+**Constraints**
+- Built by a beginner in **one session of about 6 hours**. A polished, working app is better than a large unfinished one.
+- The simplest possible stack: no frameworks, no build step, no database, no paid services.
+- The owner must be able to explain every part of it in an interview (see §11).
+
+---
+
+## 2. Architecture
+
+```
+ ┌──────────────── GitHub (free) ────────────────────────────────┐
+ │                                                               │
+ │  GitHub Actions (cron, hourly on weekdays)                    │
+ │     └─ runs scripts/fetch_data.py                             │
+ │           ├─ Yahoo Finance (via yfinance) → prices + stats    │
+ │           └─ FRED CSV (no key)            → mortgage rates    │
+ │     └─ writes data/market.json, commits it to the repo        │
+ │                                                               │
+ │  GitHub Pages  ── serves index.html + styles.css + js/        │
+ │                   + data/market.json                          │
+ └───────────────────────────────────────────────────────────────┘
+                              │
+                     Visitor's browser
+              js/ loads data/market.json and renders it
+```
+
+**Why it is built this way:** FRED and Yahoo can't be called directly from a web page; the browser blocks the requests, and any API keys would be exposed. Fetching the data on a schedule and saving it as a static file keeps the site fast and free. The site also keeps working if a data source goes down, because the last good file stays in place.
+
+### Tech choices
+| Piece | Choice | Why |
+|---|---|---|
+| Front end | Plain HTML, CSS and JavaScript | No build tools; easy to explain |
+| Detail chart | Chart.js, loaded from a CDN `<script>` tag | One dependency, no install |
+| Sparklines | Hand-drawn inline SVG (~20 lines of JS) | Lightweight; there are about 75 of them on screen |
+| Font | Inter (Google Fonts), with tabular numbers | Polished look; numbers line up in columns |
+| Data script | Python 3 + `yfinance` (pandas comes with it) | Free, covers every ticker symbol used here |
+| Mortgage rates | FRED `fredgraph.csv` download (no key needed) | Official Freddie Mac weekly series |
+| Automation | GitHub Actions | Free scheduled runs |
+| Hosting | GitHub Pages | Free; lives in the same repo |
+
+---
+
+## 3. File structure
+
+```
+Market-Tracker/
+├── index.html                 # page skeleton: header, market strip, tab bar, panels
+├── styles.css                 # dark theme, card grid, detail panel, responsive rules
+├── js/                        # plain ES modules (<script type="module">), no build step
+│   ├── main.js                # loads data, builds tab bar from the view registry, routing
+│   ├── data.js                # fetches market.json; helpers: getTicker(), getSection()
+│   ├── format.js              # price/%/bp/big-number formatting by type
+│   ├── components.js          # tickerCard(), sparkline(), statGrid()
+│   ├── chart.js               # lineChart(el, series[]): wraps Chart.js, takes 1+ series
+│   ├── detail.js              # detail panel
+│   └── views/
+│       ├── sectionView.js     # renders any ticker section (used by all 14 tabs)
+│       └── dealCalcView.js    # Deal Calculator tab
+├── config/
+│   └── sections.json          # SINGLE source of truth: sections, tickers, display names, types
+├── scripts/
+│   └── fetch_data.py          # reads sections.json → fetches → writes data/market.json
+├── data/
+│   └── market.json            # generated; committed by the Action
+├── requirements.txt           # yfinance
+├── .gitignore                 # .env.local, .venv/, __pycache__/, .DS_Store
+├── .env.local                 # ONLY if a key is ever needed (§5.1); never committed
+├── .github/workflows/
+│   └── refresh.yml            # schedule + run script + commit
+├── README.md                  # screenshot, live link, how it works, how to run
+└── SPEC.md
+```
+
+`config/sections.json` drives both the Python script and the website. To add or remove a ticker, you edit one line there.
+
+**View registry (makes Phase 2 easy to add):** `main.js` builds the tab bar from one list:
+```js
+const views = [
+  ...sections.map(s => ({ id: s.id, label: s.label, render: el => sectionView(el, s) })),
+  { id: "deal-calc", label: "Deal Calc", render: dealCalcView },
+];
+```
+A new tab is one new file in `js/views/` plus one line in this list. Nothing else changes. See §13.
+
+---
+
+## 4. Sections and tickers
+
+Every ticker has a `type`, which controls how it is formatted and which stats it shows (see §6).
+
+| # | Section (tab label) | Tickers | Type(s) |
+|---|---|---|---|
+| 1 | Overall Market | ^GSPC (S&P 500), ^DJI (Dow), ^IXIC (Nasdaq), ^VIX (VIX) | index |
+| 2 | Real Estate | VNQ, RKT, PLD (industrial), O (retail), AMT (towers), EQR (residential) + 30-yr & 15-yr mortgage rates | etf / stock / mortgage |
+| 3 | Rates & Credit | ^IRX (13-wk), ^FVX (5-yr), ^TNX (10-yr), ^TYX (30-yr) | yield |
+| 4 | Commodities | GLD, SLV, CL=F (crude), HG=F (copper), NG=F (nat gas), LBS=F (lumber), LIT (lithium ETF) | etf / future |
+| 5 | Crypto | BTC-USD, XRP-USD, QNT-USD, XMR-USD, ADA-USD, XLM-USD | crypto |
+| 6 | Mega Caps | AAPL, MSFT, GOOGL, AMZN, META, TSLA, NVDA | stock |
+| 7 | Construction & Homebuilders | DHI, LEN, PHM, SDHC, CAT, VMC | stock |
+| 8 | Banks | JPM, BAC, GS, WFC, MS | stock |
+| 9 | Global Funds | VXUS, EFA, EEM, FXI | etf |
+| 10 | Consumer | WMT, COST, KO, PG, NKE | stock |
+| 11 | Defense | LMT, NOC, RTX, GD | stock |
+| 12 | Semiconductors | NVDA, AMD, TSM, AVGO, SMH | stock / etf |
+| 13 | Transports | IYT, UNP, FDX, UPS | etf / stock |
+| 14 | Healthcare | XLV, UNH, LLY, JNJ | etf / stock |
+| — | Deal Calc | (calculator; see §7) | — |
+
+Notes:
+- A ticker that appears in more than one section (NVDA) is fetched once and shown in both.
+- Crypto uses Yahoo's `-USD` symbols.
+- **Check during build step 1:** `LBS=F` (lumber) may be stale on Yahoo, because CME replaced that contract. If it returns no recent data, swap in `LBR=F`, or the `WOOD` ETF as a fallback. Also confirm that `QNT-USD` and `XMR-USD` return data, and drop or replace any symbol that doesn't.
+- **Check during build step 1:** how Yahoo quotes `^TNX`, `^FVX`, `^TYX` and `^IRX` (yield as a percent, e.g. 4.21, or ×10). Convert them so they always display as a percent.
+
+**Market strip** (always visible above the tabs): S&P 500, Nasdaq, 10-yr yield, Bitcoin, Gold (GLD), 30-yr mortgage.
+
+---
+
+## 5. Data pipeline
+
+### `scripts/fetch_data.py`
+1. Read `config/sections.json` and collect the unique Yahoo symbols (about 75).
+2. **Price history:** a single `yf.download(symbols, period="1y", interval="1d")` call. From each ticker's daily closes, compute:
+   - `price` = latest close (or latest intraday price during market hours)
+   - `change` and `changePct` vs the previous close
+   - `history` = 1 year of `[date, close]` pairs (feeds the sparkline and the detail chart)
+3. **Stats:** `yf.Tickers(...).get_info(threads=2)` (a low thread count avoids Yahoo's rate limit). Keep only these fields if present: `marketCap`, `beta`, `trailingPE`, `fiftyTwoWeekHigh`, `fiftyTwoWeekLow`, `dayHigh`, `dayLow`, `volume`, `averageVolume`, `totalAssets` (ETFs), `longName`.
+4. **Mortgage rates:** download `https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US` and `...?id=MORTGAGE15US`. Keep 1 year of weekly values, the latest value, and the change vs the prior week.
+5. Write `data/market.json` (shape below). Values the script fails to get are written as `null`; it never crashes on one bad ticker.
+6. **Safety rule:** if most tickers fail (e.g. Yahoo is down), exit **without** overwriting the existing file, so the site keeps the last good data.
+
+### 5.1 API keys and secrets
+- Neither data source needs a key today: yfinance has none, and FRED's `fredgraph.csv` download is public.
+- **If FRED ever requires a key** (or we switch to the official FRED API), it is handled like this:
+  - **Locally:** `FRED_API_KEY=...` goes in `.env.local` in the project root. `.gitignore` lists that file, so it is never committed. The script reads it with a few lines of plain Python (no extra library).
+  - **On GitHub:** the key is stored as a repository secret named `FRED_API_KEY` (Settings → Secrets and variables → Actions). The workflow passes it in with `env: FRED_API_KEY: ${{ secrets.FRED_API_KEY }}`.
+  - The code only ever reads `os.environ["FRED_API_KEY"]`. **A key never appears in code, config, logs or any committed file.**
+  - Before every commit, check `git status` and confirm that `.env.local` is not listed.
+
+### `data/market.json` shape
+```json
+{
+  "updatedAt": "2026-12-14T15:30:00Z",
+  "sections": [ { "id": "real-estate", "label": "Real Estate", "tickers": ["VNQ", "RKT", "..."] } ],
+  "tickers": {
+    "VNQ": {
+      "name": "Vanguard Real Estate ETF", "type": "etf",
+      "price": 88.12, "change": 0.52, "changePct": 0.59,
+      "stats": { "fiftyTwoWeekHigh": 95.1, "fiftyTwoWeekLow": 78.3, "dayHigh": 88.4, "dayLow": 87.6, "volume": 3100000, "totalAssets": 6.4e10 },
+      "history": [["2025-12-15", 84.10], ["...", 0]]
+    }
+  }
+}
+```
+Expected size: about 200–300 KB, which is fine for one load.
+
+### `.github/workflows/refresh.yml`
+- **Schedule (UTC cron):** hourly from 13:30 to 21:30 on weekdays (`30 13-21 * * 1-5`), which covers US market hours plus one run after the close. It also runs once a day on weekends (`0 16 * * 0,6`) so crypto stays fresh. It can be started by hand too (`workflow_dispatch`), which is useful for demos.
+- Daylight saving time shifts this window by an hour. That's acceptable, and the spec doesn't try to correct for it.
+- GitHub may start scheduled runs a few minutes late. That's acceptable too.
+- Steps: check out the repo → set up Python → `pip install -r requirements.txt` → run the script → commit `data/market.json` only if it changed → push. GitHub Pages then redeploys on its own.
+
+---
+
+## 6. Front end
+
+### Layout (desktop)
+```
+┌──────────────────────────────────────────────────────────────┐
+│ ◆ Meridian Markets                     Updated 12 min ago ●  │  header
+├──────────────────────────────────────────────────────────────┤
+│ S&P 6,012 +0.4% │ NDQ +0.7% │ 10Y 4.21% +3bp │ BTC −1.2% │ … │  market strip
+├──────────────────────────────────────────────────────────────┤
+│ Market  Real Estate  Rates  Commodities  Crypto  …  Deal Calc│  tab bar
+├──────────────────────────────────────────────────────────────┤
+│ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌──────────┐ │
+│ │ VNQ         │ │ PLD         │ │ O           │ │ AMT      │ │  card grid
+│ │ Vanguard RE │ │ Prologis    │ │ Realty Inc. │ │ Amer Twr │ │  (auto-fill,
+│ │ 88.12       │ │ 121.40      │ │ 57.02       │ │ 204.11   │ │   min ~220px)
+│ │ +0.59% ▲    │ │ −0.31% ▼    │ │ +0.10% ▲    │ │ +1.20% ▲ │ │
+│ │ ~~~~/\~~/   │ │ \_/~~~\_    │ │ ~~~~~~/     │ │ /\/\/~~  │ │
+│ └─────────────┘ └─────────────┘ └─────────────┘ └──────────┘ │
+├──────────────────────────────────────────────────────────────┤
+│ Built by [your name] · LinkedIn · GitHub                     │
+│ Data: Yahoo Finance (via yfinance), FRED. Delayed. Not       │
+│ investment advice.                                           │
+└──────────────────────────────────────────────────────────────┘
+```
+
+### Ticker card (one reusable component for every section)
+- Symbol (bold), short name (muted), price, daily change with ▲/▼, and a 30-day sparkline.
+- The sparkline and change text are green when up and red when down. The ▲/▼ arrow carries the direction too, so the card doesn't rely on color alone.
+- On hover, the card lifts slightly and its border brightens. The whole card is clickable and reachable by keyboard (Enter opens it).
+- Price formatting by type:
+  - **yield / mortgage:** `4.21%`; change shown in basis points (`+3 bp`)
+  - **crypto:** sub-$1 coins show 4 decimals; larger coins show 2 decimals with thousands separators
+  - **index:** no `$`, 2 decimals
+  - **stock / etf / future:** `$` and 2 decimals
+- Mortgage cards say "weekly" and show the change vs the prior week.
+
+### Detail panel (opens when a card is clicked)
+- **Desktop:** slides in from the right (about 420px wide) with a dimmed backdrop. **Mobile:** full-screen. It closes with ✕, Esc or a click on the backdrop.
+- **Header:** symbol, full name, large price, change.
+- **Chart:** Chart.js line chart with **1M / 6M / 1Y** toggle buttons. The line is green or red depending on whether the price is up over the selected range, with a soft gradient fill underneath and a hover tooltip showing date and price.
+- **Stats grid:** shows only the stats that exist for that ticker. **A stat with no value is hidden, never shown as "N/A".**
+
+| Stat | stock | etf | index | future | crypto | yield/mortgage |
+|---|---|---|---|---|---|---|
+| Market cap | ✓ | | | | ✓ | |
+| Fund assets (AUM) | | ✓ | | | | |
+| Beta | ✓ | | | | | |
+| P/E (trailing) | ✓ | | | | | |
+| Day high / low | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| 52-week high / low | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Volume / avg volume | ✓ | ✓ | | ✓ | ✓ | |
+
+- Each stat label has a small ⓘ that shows a one-line plain-English explanation on hover or tap (e.g. *Beta: how much the stock tends to move relative to the S&P 500; 1.0 = same as the market*).
+- Big numbers are abbreviated: `$2.95T`, `$64.1B`, `3.1M`.
+
+### Header status
+- "Updated X min ago" comes from `updatedAt`. The dot next to it is green if the data is less than 2 hours old during market hours and grey otherwise; hovering it shows the exact time in ET.
+
+### Visual style (dark)
+- **Background** `#0B0E14`, **cards** `#131824` with a 1px `#1F2633` border, rounded corners (12px).
+- **Text:** primary `#E6E9EF`, muted `#8A93A6`.
+- **Up** `#22C55E`, **down** `#EF4444`, **accent** (active tab, focus rings, buttons) a single cool blue `#4F8CFF`.
+- **Inter font** with `font-variant-numeric: tabular-nums` for every number.
+- Small animations only: card hover, panel slide-in (200ms), and an underline that slides to the active tab.
+- The design should read as a finished product, not a template: consistent spacing (an 8px grid), no default browser styles left over, and a custom favicon.
+
+### Responsive behavior
+- **≥1024px:** 4–5 cards per row.
+- **640–1023px:** 2–3 per row.
+- **<640px:** 1–2 per row; the market strip and tab bar scroll sideways; the detail panel goes full-screen; the calculator stacks into one column.
+
+### Tabs
+- Tabs switch content in the page without reloading. The selected tab is saved in the URL hash (`#real-estate`), so a specific tab can be linked and survives a refresh. **Overall Market** is the default tab.
+
+### Loading and error states
+- While `market.json` loads: grey skeleton cards that shimmer.
+- If the file fails to load: a friendly message with a Retry button.
+- If a single ticker has no data: its card shows "—" and is greyed out but still appears.
+
+---
+
+## 7. Deal Calculator tab
+
+A simple one-property underwriting tool. Its numbers update as you type, and two of its inputs are filled in from the live data.
+
+**Inputs** (pre-filled with example values so the outputs show immediately):
+| Input | Default |
+|---|---|
+| Purchase price | $1,500,000 |
+| Monthly gross rent (total) | $12,000 |
+| Vacancy % | 5% |
+| Annual operating expenses | $45,000 |
+| Down payment % | 25% |
+| Loan rate | **Editable input.** Pre-filled with the live 30-yr mortgage rate |
+| Loan term | 30 years |
+
+**Loan rate field:**
+- The field is labeled **"Loan rate"**, with a small tag reading **"Default: live 30-yr mortgage (6.12%)"** below it.
+- Helper text: *"Commercial loans are priced differently. Enter your quoted rate."*
+- Once the user types their own rate, the tag changes to "Custom rate", and a small **"Reset to live rate"** link appears.
+- All calculations use whatever value is in the field.
+
+**Outputs** (shown as large stat tiles):
+| Output | Formula |
+|---|---|
+| NOI | `rent × 12 × (1 − vacancy) − opex` |
+| Cap rate | `NOI ÷ price` |
+| Monthly mortgage payment | standard amortization: `P × r ÷ (1 − (1 + r)^−n)`, where `r` = rate ÷ 12 and `n` = years × 12 |
+| Annual cash flow | `NOI − 12 × payment` |
+| Cash-on-cash return | `annual cash flow ÷ down payment` |
+| **Cap rate spread vs 10-yr Treasury** | `cap rate − live ^TNX yield`, shown in bp |
+
+- **Spread tile color:** green if the spread is above +200 bp, amber from 0 to 200 bp, red if negative. A one-line note explains the meaning: *"The extra return this property earns over a risk-free Treasury."*
+- A line under the inputs shows which rates were used: *"Loan rate 6.12% (default: 30-yr mortgage, FRED week of Dec 11) · 10-yr Treasury 4.21%."* When the user enters their own rate, the first part reads "Loan rate 7.25% (custom)".
+- Inputs are checked: no negative numbers, and percentages must be 0–100. Bad input shows a gentle inline message, never `NaN`.
+
+---
+
+## 8. Out of scope (stays out for the 6-hour budget)
+
+User accounts or watchlists · true real-time / streaming prices · news feeds · search for arbitrary tickers · light theme · historical deal comparisons · a backend server or database · tests beyond manual checks · custom domain.
+
+---
+
+## 9. Build plan (about 6 hours, with a git commit after each step)
+
+| Step | Time | Work | Done when |
+|---|---|---|---|
+| 0 | 30m | **Setup:** check for Python 3 (`python3 --version`), create a GitHub account, `git init`, add `.gitignore`, create a Python virtual environment (`venv`), `pip install yfinance` | `python3 -c "import yfinance"` runs without error |
+| 1 | 50m | Write `config/sections.json` + `fetch_data.py`; run it locally; fix any symbols that return no data (lumber, QNT, XMR) and normalize the yield symbols | `data/market.json` exists with all tickers and believable numbers |
+| **1b** | 25m | **Test the pipeline on GitHub before any front-end work.** Push the repo, add `refresh.yml` (manual trigger + schedule), run it once by hand from the Actions tab, then read the log and the committed `market.json` | The Actions run passes **and** its `market.json` has data for nearly all tickers (not just a passing run with mostly `null`s) |
+| 2 | 70m | `index.html` + `styles.css` + `js/` modules: view registry, header, market strip, tabs, card grid, sparklines, number formatting | All 14 tabs render real data locally |
+| 3 | 55m | Detail panel: stats grid by type, ⓘ explanations, `lineChart()` with 1M/6M/1Y | Clicking any card shows the correct stats and chart |
+| 4 | 45m | Deal Calculator tab, including the editable loan rate | Outputs match a hand-checked example (§10) |
+| 5 | 25m | Responsive pass, loading/error states, favicon, footer | Looks right at phone width in the browser's dev tools |
+| 6 | 20m | Turn on GitHub Pages and confirm that scheduled runs update the live site | The live URL loads and shows a recent "Updated" time |
+| 7 | 30m | README with screenshot, live link and "how it works"; final polish | README renders on GitHub |
+
+**If step 1b shows Yahoo blocking GitHub's servers** (errors such as 429 "Too Many Requests", or most tickers coming back empty), stop and pick a fallback together before building the front end:
+- **a.** Add retries with short waits and fewer threads, then test again.
+- **b.** Keep the Action for FRED only, and refresh the Yahoo data by running the script on your Mac and committing the result. The README then says the market data is refreshed manually.
+- **c.** Switch the affected tickers to a different free source.
+
+**Note on step 1b:** the repo has to be **public** for free GitHub Pages, so the code is visible from the first push. That's fine, because no secrets are in it (§5.1).
+
+**Setup notes for a beginner:**
+- macOS may already have `python3`. If it prompts to install the "Command Line Tools", accept; that is a normal Apple install.
+- **If any step asks for an administrator password or `sudo`, stop and decide together** before continuing.
+- Everything else is installed inside the project folder (the virtual environment).
+
+**Local preview:** run `python3 -m http.server 8000` in the project folder, then open `http://localhost:8000`. Opening `index.html` directly doesn't work, because the browser blocks it from loading the JSON file.
+
+---
+
+## 10. Definition of done (checked before calling it finished)
+
+- [ ] The live GitHub Pages URL loads in under 2 seconds and shows all 14 sections plus Deal Calc.
+- [ ] Every ticker shows a price, a % change and a sparkline (or a clear "—" if its source failed).
+- [ ] Yields and mortgage rates show as % with bp changes. Crypto and indices are formatted correctly.
+- [ ] Clicking a card opens the detail panel; the 1M/6M/1Y toggles work; stats with no value are hidden.
+- [ ] The Deal Calc loan rate defaults to the live 30-yr rate and is labeled as a default. Editing it changes every output, and "Reset to live rate" restores it.
+- [ ] `git log` and the GitHub repo contain no `.env.local` and no API keys.
+- [ ] Deal Calc check: with the defaults and the loan rate set to 6.00%, NOI = $91,800, cap rate = 6.12%, and loan = $1,125,000. The calculator's monthly payment matches an online mortgage calculator's to the dollar.
+- [ ] A manual run of the GitHub Action updates `market.json`, and the site shows the new "Updated" time.
+- [ ] Looks polished at about 375px (phone) and about 1440px (laptop) widths, with no layout breaks.
+- [ ] There are no errors in the browser's developer console.
+- [ ] The README has a screenshot, the live link, an architecture summary and run instructions.
+
+---
+
+## 11. How to explain it in an interview (30 seconds)
+
+> "I built a cross-asset market dashboard with real estate as a focus, plus REITs, rates, homebuilders and a deal calculator. A Python script pulls free market data from Yahoo Finance and FRED, GitHub runs it every hour during market hours, and it saves a JSON file that a static website reads, so there's no server to maintain. I scoped it to ship in one day, kept one reusable card design across 14 sections, and made it fail safely: if a data source goes down, the site keeps showing the last good data. The deal calculator ties it together by underwriting a property's cap rate against the live 10-year Treasury and today's mortgage rate."
+
+Likely follow-up questions to be ready for: why a static site and not a server (cost, simplicity, reliability), where the data comes from and how delayed it is, what cap rate spread means, and what you'd add next (watchlists, alerts, a market-level housing data tab).
+
+---
+
+## 12. Risks and open items
+
+- **yfinance is unofficial:** it scrapes Yahoo's public endpoints and is meant for personal and educational use. It can break or get rate-limited. Mitigations: low thread count, hourly runs, the keep-last-good-file rule, and the README credits Yahoo and FRED.
+- **Yahoo may block GitHub's servers:** step 1b checks this before any front-end work, and the fallbacks are listed in §9.
+- **Lumber, QNT and XMR symbols** may need replacing (checked in build step 1).
+- **Open:** your name for the footer (placeholder: "[your name]") and your LinkedIn URL (placeholder link until provided).
+
+---
+
+## 13. Phase 2 (not in this build)
+
+These are documented so the build leaves room for them. **None of them are built now.**
+
+### Market heatmap tab
+- A tile for every stock in the dashboard. Each tile's **size** is its market cap and its **color** is its daily % change (deep red, through neutral grey, to deep green, capped at ±3%). Tiles are grouped by section, and clicking one opens the same detail panel.
+- **Why it's easy to add later:** `market.json` already includes `marketCap` and `changePct` for every ticker. The feature is one new file, `js/views/heatmapView.js`, which uses a simple treemap layout (a ~40-line squarified treemap, or a small CDN library). It also needs one line in the view registry, and it reuses `getTicker()`, `format.js` and `openDetail()`.
+
+### Compare view
+- Pick two tickers and overlay them on one chart, both rebased to 100 at the start of the range so different price levels compare fairly. It uses the same 1M/6M/1Y toggle.
+- **Why it's easy to add later:** the 1-year history is already in `market.json`, and `lineChart(el, series[])` already accepts more than one series. The feature is one new file, `js/views/compareView.js`, plus a pair of ticker dropdowns and one line in the view registry. A "Compare with…" button could also be added to the detail panel.
+
+### Rules the Phase 1 build follows to keep this true
+1. Every tab is registered through the view registry (§3), never hard-coded into the HTML.
+2. Formatting, ticker cards, the chart and the detail panel are standalone functions that any view can call.
+3. `lineChart()` takes an array of series from day one, even though Phase 1 only passes one.
+4. `market.json` always includes `marketCap` (or `null`) and the full 1-year history for every ticker.
