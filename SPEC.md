@@ -1,4 +1,4 @@
-# Market Tracker — Spec
+# Coldwater Terminal — Spec
 
 ## 1. Summary
 
@@ -53,7 +53,7 @@ A small Python script fetches the data, and GitHub Actions runs it automatically
 ## 3. File structure
 
 ```
-Market-Tracker/
+coldwater-terminal/
 ├── index.html                 # page skeleton: header, market strip, tab bar, panels
 ├── styles.css                 # dark theme, card grid, detail panel, responsive rules
 ├── js/                        # plain ES modules (<script type="module">), no build step
@@ -177,7 +177,7 @@ Expected size: about 200–300 KB, which is fine for one load.
 ### Layout (desktop)
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ ◆ Meridian Markets                     Updated 12 min ago ●  │  header
+│ ◆ Coldwater Terminal                   Updated 12 min ago ●  │  header
 ├──────────────────────────────────────────────────────────────┤
 │ S&P 6,012 +0.4% │ NDQ +0.7% │ 10Y 4.21% +3bp │ BTC −1.2% │ … │  market strip
 ├──────────────────────────────────────────────────────────────┤
