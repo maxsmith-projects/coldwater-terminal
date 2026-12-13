@@ -33,10 +33,14 @@ export function underwrite({ price, rent, vacancy, opex, down, rate, term }, tre
     const r = rate / 100 / 12, n = term * 12;
     payment = r === 0 ? loan / n : (loan * r) / (1 - (1 + r) ** -n);
   }
+  // Loan constant: the yearly cost of the debt (interest + principal) per
+  // dollar borrowed. Borrowing raises the cash return only if this is below
+  // the cap rate.
+  const loanConstant = ok(payment, loan) && loan > 0 ? ((12 * payment) / loan) * 100 : null;
   const cashFlow = ok(noi, payment) ? noi - 12 * payment : null;
   const cashOnCash = ok(cashFlow, downAmount) && downAmount > 0 ? (cashFlow / downAmount) * 100 : null;
   const spreadBp = ok(capRate, treasury) ? Math.round((capRate - treasury) * 100) : null;
-  return { noi, capRate, downAmount, loan, payment, cashFlow, cashOnCash, spreadBp };
+  return { noi, capRate, downAmount, loan, payment, loanConstant, cashFlow, cashOnCash, spreadBp };
 }
 
 // Turns "1,500,000" or "$1.5" into a number, or explains what's wrong.
@@ -108,20 +112,23 @@ export function dealCalcView(el) {
               <span class="ladder-gap"></span>
               <span class="ladder-mark mark-treasury"></span>
               <span class="ladder-mark mark-cap"></span>
-              <span class="ladder-mark mark-loan"></span>
+              <span class="ladder-mark mark-rate"></span>
+              <span class="ladder-mark mark-constant"></span>
             </div>
             <div class="ladder-scale"><span>0%</span><span class="ladder-max"></span></div>
           </div>
           <ul class="ladder-legend">
             <li><span class="swatch swatch-treasury"></span>10-yr Treasury <b data-out="treasury"></b></li>
             <li><span class="swatch swatch-cap"></span>Cap rate <b data-out="capRate2"></b></li>
-            <li><span class="swatch swatch-loan"></span>Loan rate <b data-out="rate"></b></li>
+            <li><span class="swatch swatch-rate"></span>Loan rate <b data-out="rate"></b></li>
+            <li><span class="swatch swatch-constant"></span>Loan constant <b data-out="loanConstant2"></b></li>
           </ul>
-          <p class="tile-warning" id="leverage-note" hidden>The loan costs more than the property yields (negative leverage), so borrowing lowers your return.</p>
+          <p class="tile-warning" id="leverage-note" hidden></p>
         </section>
         ${tile("noi", "Net operating income (NOI)", "Rent × 12, less vacancy, less expenses")}
         ${tile("capRate", "Cap rate", "NOI ÷ purchase price")}
         ${tile("payment", "Monthly mortgage payment", "", "payment-note")}
+        ${tile("loanConstant", "Loan constant", "Annual debt service ÷ loan amount")}
         ${tile("cashFlow", "Annual cash flow", "NOI − 12 × monthly payment")}
         ${tile("cashOnCash", "Cash-on-cash return", "", "coc-note")}
       </div>
@@ -198,6 +205,7 @@ function render(el, values, out, { treasury, liveRate, liveWeek, isCustom }) {
   set("noi", money(out.noi), signClass(out.noi));
   set("capRate", pct(out.capRate), signClass(out.capRate));
   set("payment", money(out.payment, 2), signClass(out.payment));
+  set("loanConstant", pct(out.loanConstant), signClass(out.loanConstant));
   set("cashFlow", money(out.cashFlow), signClass(out.cashFlow));
   set("cashOnCash", pct(out.cashOnCash), signClass(out.cashOnCash));
 
@@ -215,10 +223,19 @@ function render(el, values, out, { treasury, liveRate, liveWeek, isCustom }) {
   for (const node of el.querySelectorAll('[data-out="treasury"]')) node.textContent = pct(treasury);
   for (const node of el.querySelectorAll('[data-out="capRate2"]')) node.textContent = pct(out.capRate);
   for (const node of el.querySelectorAll('[data-out="rate"]')) node.textContent = pct(values.rate);
-  drawLadder(el, [treasury, out.capRate, values.rate]);
+  for (const node of el.querySelectorAll('[data-out="loanConstant2"]')) node.textContent = pct(out.loanConstant);
+  drawLadder(el, { treasury, cap: out.capRate, rate: values.rate, constant: out.loanConstant });
 
-  const leverage = out.capRate != null && values.rate != null && out.capRate < values.rate;
-  el.querySelector("#leverage-note").hidden = !leverage;
+  // Negative leverage: when the loan constant is above the cap rate, each
+  // borrowed dollar costs more than it earns, so cash-on-cash falls below
+  // the all-cash return (the cap rate).
+  const note = el.querySelector("#leverage-note");
+  const negative = out.capRate != null && out.loanConstant != null && out.loanConstant > out.capRate;
+  note.hidden = !negative;
+  if (negative) {
+    note.textContent = `Negative leverage: the loan constant (${pct(out.loanConstant)}) is above the cap rate (${pct(out.capRate)}), ` +
+      `so borrowing lowers your cash return: ${pct(out.cashOnCash)} cash-on-cash vs ${pct(out.capRate)} buying all-cash.`;
+  }
 
   // Loan rate tag, reset link and the "which rates were used" line.
   const tag = el.querySelector("#rate-tag");
@@ -238,10 +255,10 @@ function render(el, values, out, { treasury, liveRate, liveWeek, isCustom }) {
     `${rateText} · 10-yr Treasury ${treasury == null ? "unavailable" : `${treasury.toFixed(2)}%`}.`;
 }
 
-// Places the three rates on one 0–N% scale and shades the spread between
+// Places the rates on one 0–N% scale and shades the spread between
 // the Treasury and the cap rate.
-function drawLadder(el, [treasury, cap, rate]) {
-  const known = [treasury, cap, rate].filter((v) => v != null && Number.isFinite(v));
+function drawLadder(el, { treasury, cap, rate, constant }) {
+  const known = [treasury, cap, rate, constant].filter((v) => v != null && Number.isFinite(v));
   const top = Math.max(8, Math.ceil(Math.max(...known, 0) + 1));
   const pos = (v) => `${Math.min(100, Math.max(0, (v / top) * 100))}%`;
   const place = (cls, v) => {
@@ -251,7 +268,8 @@ function drawLadder(el, [treasury, cap, rate]) {
   };
   place(".mark-treasury", treasury);
   place(".mark-cap", cap);
-  place(".mark-loan", rate);
+  place(".mark-rate", rate);
+  place(".mark-constant", constant);
 
   const gap = el.querySelector(".ladder-gap");
   gap.hidden = treasury == null || cap == null;

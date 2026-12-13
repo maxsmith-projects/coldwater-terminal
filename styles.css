@@ -462,10 +462,8 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
 .field-help { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .calc-rates { padding-top: 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
 
-/* 6-column grid: spread on top, then 3 income tiles, then 2 result tiles. */
-.calc-outputs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
-.calc-outputs .tile { grid-column: span 2; }
-.calc-outputs .tile:nth-child(n + 5) { grid-column: span 3; }
+/* Spread on top, then two rows of three tiles. */
+.calc-outputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .tile {
   min-width: 0;
   padding: 20px;
@@ -505,7 +503,9 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
 }
 .mark-treasury, .swatch-treasury { background: var(--muted); }
 .mark-cap, .swatch-cap { background: var(--text); }
-.mark-loan, .swatch-loan { background: var(--accent); }
+.mark-constant, .swatch-constant { background: var(--accent); }
+/* Loan rate: hollow, so the gap to the loan constant (the principal) shows. */
+.mark-rate, .swatch-rate { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ladder-scale { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: var(--muted); }
 .ladder-legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .ladder-legend li { display: flex; align-items: center; }
@@ -541,6 +541,5 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
   .detail-price { font-size: 34px; }
   .calc-inputs { grid-template-columns: 1fr; padding: 16px; }
   .calc-outputs { grid-template-columns: 1fr; }
-  .calc-outputs .tile, .calc-outputs .tile:nth-child(n + 5) { grid-column: auto; }
   .tile-spread .tile-value { font-size: 40px; }
 }

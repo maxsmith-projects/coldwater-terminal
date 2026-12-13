@@ -282,10 +282,12 @@ A simple one-property underwriting tool. Its numbers update as you type, and two
 | NOI | `rent × 12 × (1 − vacancy) − opex` |
 | Cap rate | `NOI ÷ price` |
 | Monthly mortgage payment | standard amortization: `P × r ÷ (1 − (1 + r)^−n)`, where `r` = rate ÷ 12 and `n` = years × 12 |
+| Loan constant | `12 × payment ÷ loan amount` (yearly debt cost, interest + principal, per dollar borrowed) |
 | Annual cash flow | `NOI − 12 × payment` |
 | Cash-on-cash return | `annual cash flow ÷ down payment` |
 | **Cap rate spread vs 10-yr Treasury** | `cap rate − live ^TNX yield`, shown in bp |
 
+- **Negative leverage:** when the loan constant is above the cap rate, a warning explains that borrowing lowers the cash return (cash-on-cash vs the all-cash cap rate). It compares against the loan constant, not the interest rate, because payments include principal.
 - **Spread tile color:** green if the spread is above +200 bp, amber from 0 to 200 bp, red if negative. A one-line note explains the meaning: *"The extra return this property earns over a risk-free Treasury."*
 - A line under the inputs shows which rates were used: *"Loan rate 6.12% (default: 30-yr mortgage, FRED week of Dec 11) · 10-yr Treasury 4.21%."* When the user enters their own rate, the first part reads "Loan rate 7.25% (custom)".
 - Inputs are checked: no negative numbers, and percentages must be 0–100. Bad input shows a gentle inline message, never `NaN`.
