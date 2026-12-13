@@ -37,11 +37,11 @@ async function init() {
   renderStatus();
   setInterval(renderStatus, 60_000);
   renderTabs();
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => route());
   window.addEventListener("resize", () => { moveIndicator(); updateTabFade(); });
   $("tabs").addEventListener("scroll", updateTabFade, { passive: true });
-  document.fonts?.ready.then(() => { moveIndicator(); updateTabFade(); });
-  route();
+  document.fonts?.ready.then(() => { moveIndicator(); scrollTabIntoView(false); updateTabFade(); });
+  route(false);
   updateTabFade();
 }
 
@@ -98,7 +98,7 @@ function renderTabs() {
     `<span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>`;
 }
 
-function route() {
+function route(smooth = true) {
   const id = location.hash.slice(1);
   const view = views.find((v) => v.id === id) ?? views[0];
 
@@ -111,7 +111,7 @@ function route() {
   el.replaceChildren();
   view.render(el);
   moveIndicator();
-  scrollTabIntoView();
+  scrollTabIntoView(smooth);
 }
 
 // Slides the underline under the active tab.
@@ -125,13 +125,13 @@ function moveIndicator() {
 }
 
 // On narrow screens the tab bar scrolls sideways; keep the active tab visible.
-function scrollTabIntoView() {
+function scrollTabIntoView(smooth = true) {
   const tabs = $("tabs");
   const active = tabs.querySelector('[aria-current="page"]');
   if (!active) return;
   const left = active.offsetLeft, right = left + active.offsetWidth;
   if (left < tabs.scrollLeft || right > tabs.scrollLeft + tabs.clientWidth) {
-    tabs.scrollTo({ left: left - 24, behavior: "smooth" });
+    tabs.scrollTo({ left: left - 24, behavior: smooth ? "smooth" : "instant" });
   }
 }
 
