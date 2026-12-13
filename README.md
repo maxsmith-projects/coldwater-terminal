@@ -10,6 +10,8 @@ A live market dashboard with a real estate focus: REITs, mortgage rates, Treasur
 
 - **15 market sections, 86 tickers.** Overall Market (S&P 500, Dow, Nasdaq, Russell 2000, VIX, US Dollar Index), Real Estate (REITs, 30/15-year mortgage rates, housing starts and building permits), Rates & Credit (fed funds through the 30-year Treasury, the 2s10s curve spread, investment-grade and high-yield bond ETFs), Commodities, Energy, Crypto, Mega Caps, Construction & Homebuilders, Banks, Global Funds, Consumer, Defense, Semiconductors, Transports and Healthcare.
 - **A card for every ticker:** price, daily change and a 30-day sparkline. Each section opens with a market-breadth bar showing how many tickers are up or down.
+- **A market heatmap:** every stock, fund and coin as a tile, grouped by section, sized by market cap (fund assets for ETFs) and colored by today's move.
+- **A Treasury yield curve** on the Rates & Credit tab, with last month's curve for comparison, and **top movers** (the day's 3 biggest gainers and losers) on Overall Market.
 - **A detail panel for every card:** a 1-month, 6-month or 1-year chart, plus the key stats for that type of asset (market cap, P/E, beta, fund size, day and 52-week range). Every stat has a one-line, plain-English explanation.
 - **A Deal Calculator** that underwrites one property: NOI, cap rate, mortgage payment, loan constant, cash flow and cash-on-cash return. It compares the cap rate with the **live 10-year Treasury yield** and pre-fills the loan rate with the **live 30-year mortgage rate**. It also flags negative leverage, which happens when the debt costs more per year than the property yields, so borrowing lowers the cash return.
 
@@ -85,7 +87,8 @@ Opening `index.html` directly from the file system won't work: the browser block
 ```
 index.html, styles.css    page skeleton and dark theme
 js/                       main.js (tabs and routing), cards, detail panel, chart, formatting
-js/views/                 the section view (used by all 15 sections) and the Deal Calculator
+js/views/                 the section view (used by all 15 sections), heatmap, yield curve,
+                          top movers and the Deal Calculator
 config/sections.json      every section and ticker: the one place to add or remove one
 scripts/fetch_data.py     downloads the data and writes data/market.json
 .github/workflows/        the hourly refresh job

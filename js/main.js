@@ -5,6 +5,9 @@ import { loadMarket, getMarket, getTicker } from "./data.js";
 import { formatPrice, formatChange, esc } from "./format.js";
 import { sectionView } from "./views/sectionView.js";
 import { dealCalcView } from "./views/dealCalcView.js";
+import { heatmapView } from "./views/heatmapView.js";
+import { topMovers } from "./views/topMovers.js";
+import { yieldCurve } from "./views/yieldCurve.js";
 import { openDetail } from "./detail.js";
 
 const STRIP = [
@@ -66,8 +69,20 @@ function showError(err) {
 
 function setup() {
   // The view registry: every tab is one entry here, never hard-coded in the HTML.
+  // A few sections add an extra panel under their cards.
+  const extras = {
+    "overall-market": (el) => topMovers(el, { onOpen: openDetail }),
+    "rates-credit": yieldCurve,
+  };
+  const sectionTabs = getMarket().sections.map((s) => ({
+    id: s.id,
+    label: s.label,
+    render: (el) => { sectionView(el, s, { onOpen: openDetail }); extras[s.id]?.(el); },
+  }));
   views = [
-    ...getMarket().sections.map((s) => ({ id: s.id, label: s.label, render: (el) => sectionView(el, s, { onOpen: openDetail }) })),
+    sectionTabs[0], // Overall Market stays the default tab
+    { id: "heatmap", label: "Heatmap", render: (el) => heatmapView(el, { onOpen: openDetail }) },
+    ...sectionTabs.slice(1),
     { id: "deal-calc", label: "Deal Calc", render: dealCalcView },
   ];
 

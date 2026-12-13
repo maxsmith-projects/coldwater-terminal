@@ -528,6 +528,81 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
   .ladder-gap, .ladder-mark { transition: none; }
 }
 
+/* ---------- Extra panels: top movers, yield curve ---------- */
+.panel {
+  margin-top: 32px;
+  padding: 20px 24px 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 24px; margin-bottom: 16px; }
+.panel-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.panel-note { font-size: 13px; color: var(--muted); }
+.panel-note strong { color: var(--text); font-weight: 600; }
+.panel-foot { margin-top: 12px; font-size: 13px; color: var(--muted); max-width: 80ch; }
+
+.movers-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 32px; }
+.movers-col h3 { margin: 0 0 4px; font-size: 12px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.mover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  align-items: center;
+  gap: 16px;
+  width: calc(100% + 16px); /* hover background reaches 8px past the text on each side */
+  padding: 10px 8px;
+  margin: 0 -8px;
+  border-top: 1px solid var(--border);
+  border-radius: 6px;
+  transition: background-color 150ms;
+}
+.movers-col li:first-child .mover { border-top-color: transparent; }
+.mover:hover { background: var(--surface-hover); }
+.mover-names { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mover-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mover-symbol { flex: none; font-size: 12px; color: var(--muted); }
+.mover-price { font-size: 14px; color: var(--muted); }
+.mover-pct { justify-self: end; font-size: 14px; font-weight: 600; }
+.mover-pct.up { color: var(--up); }
+.mover-pct.down { color: var(--down); }
+.mover-none { padding: 10px 0; color: var(--muted); font-size: 14px; }
+
+.curve-chart { position: relative; height: 280px; }
+
+/* ---------- Heatmap ---------- */
+.heat-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); }
+.heat-scale { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+.heat-bar {
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgb(185, 28, 28), rgb(43, 50, 66), rgb(21, 128, 61));
+}
+.heat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.heat-panel { padding: 12px 12px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.heat-head { display: flex; justify-content: space-between; gap: 8px; margin: 0 2px 10px; font-size: 14px; font-weight: 600; }
+.heat-total { color: var(--muted); font-weight: 500; }
+.heat-map { position: relative; height: 240px; overflow: hidden; border-radius: 6px; }
+.heat-tile {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1em;
+  overflow: hidden;
+  border-radius: 3px;
+  color: #fff;
+  line-height: 1.15;
+  text-align: center;
+  transition: filter 150ms;
+}
+.heat-tile:hover { filter: brightness(1.25); }
+.heat-tile:focus-visible { outline-offset: -2px; outline-color: #fff; z-index: 1; }
+.heat-sym { font-weight: 700; letter-spacing: -0.01em; }
+.heat-name { max-width: 100%; padding: 0 6px; font-size: 0.6em; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heat-pct { font-size: 0.72em; font-weight: 500; opacity: 0.92; }
+
 /* ---------- Loading skeleton ---------- */
 .sk {
   display: block;
@@ -625,4 +700,10 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
   .calc-inputs { grid-template-columns: 1fr; padding: 16px; }
   .calc-outputs { grid-template-columns: 1fr; }
   .tile-spread .tile-value { font-size: 40px; }
+  .panel { padding: 16px; }
+  .movers-cols { grid-template-columns: 1fr; }
+  .mover { grid-template-columns: minmax(0, 1fr) auto 84px; gap: 12px; }
+  .curve-chart { height: 220px; }
+  .heat-grid { grid-template-columns: 1fr; }
+  .heat-map { height: 200px; }
 }

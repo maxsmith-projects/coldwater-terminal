@@ -367,13 +367,22 @@ Likely follow-up questions to be ready for: why a static site and not a server (
 
 ---
 
-## 13. Phase 2 (not in this build)
+## 13. Phase 2
 
-These are documented so the build leaves room for them. **None of them are built now.**
+These were documented so the first build left room for them. The heatmap, yield curve and top movers are **built**; the compare view is not yet.
 
-### Market heatmap tab
-- A tile for every stock in the dashboard. Each tile's **size** is its market cap and its **color** is its daily % change (deep red, through neutral grey, to deep green, capped at ±3%). Tiles are grouped by section, and clicking one opens the same detail panel.
-- **Why it's easy to add later:** `market.json` already includes `marketCap` and `changePct` for every ticker. The feature is one new file, `js/views/heatmapView.js`, which uses a simple treemap layout (a ~40-line squarified treemap, or a small CDN library). It also needs one line in the view registry, and it reuses `getTicker()`, `format.js` and `openDetail()`.
+### Market heatmap tab (built)
+- A **Heatmap** tab, second in the tab bar. Each section gets its own panel (ordered by total size, total shown in the panel header) holding a treemap. Each tile's **size** is its market cap (fund assets, `totalAssets`, for ETFs) and its **color** is its daily % change (deep red, through neutral grey, to deep green, capped at ±3%). Clicking a tile opens the same detail panel.
+- Left out because they have no size: indices, futures, yields, spreads and every FRED series. NVDA appears in both Mega Caps and Semiconductors, as on the card tabs.
+- **Why one panel per section, not one big treemap:** sizes range from about $0.4B to $4.9T, and Mega Caps alone is about half the total. In a single treemap, small sections (Rates & Credit, Commodities) would shrink to slivers. Within a panel, tile areas are exactly proportional; very small tiles drop their text but still show it on hover and stay clickable.
+- Built as planned: one file, `js/views/heatmapView.js`, with a ~30-line squarified treemap (no library), one line in the view registry, and reuse of `getTicker()`, `format.js` and `openDetail()`. Tiles are laid out again whenever their panel changes size.
+
+### Treasury yield curve (built)
+- Under the Rates & Credit cards: a line through every Treasury maturity in the data (13-week bill, 2Y, 5Y, 10Y, 30Y), with the curve from one calendar month earlier as a dashed grey line. The fed funds rate is an overnight bank rate, not a Treasury, so it isn't on the curve.
+- A one-line summary gives the slope (30Y minus 3M, in bp) and how much the long end moved over the month. File: `js/views/yieldCurve.js`. It uses `lineChart()`, which now also accepts non-date x labels and a dashed series.
+
+### Top movers (built)
+- Under the Overall Market cards: the 3 biggest daily % gainers and losers across every ticker (each counted once). Rates (they move in bp), weekly and monthly data, and the VIX (it swings ±10% on ordinary days) are left out. Clicking a row opens the detail panel. File: `js/views/topMovers.js`.
 
 ### Compare view
 - Pick two tickers and overlay them on one chart, both rebased to 100 at the start of the range so different price levels compare fairly. It uses the same 1M/6M/1Y toggle.

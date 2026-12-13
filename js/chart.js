@@ -1,7 +1,9 @@
 // lineChart(el, series[]): the one wrapper around Chart.js (loaded from a CDN
 // <script> tag as the global `Chart`). It takes an array of series so a future
 // compare view can overlay two tickers on the same chart.
-//   series: [{ label, points: [["2026-12-11", 127.53], ...], color: "#22C55E" }]
+//   series: [{ label, points: [["2026-12-11", 127.53], ...], color: "#22C55E", dash?, pointRadius? }]
+// The x labels are dates by default; pass xLabel / xTitle for other labels
+// (the yield curve uses maturities like "2Y").
 
 const GRID = "#1F2633";
 const MUTED = "#8A93A6";
@@ -43,7 +45,7 @@ function fillGradient({ chart }, color) {
   return gradient;
 }
 
-export function lineChart(el, series, { format = String, tickFormat = format } = {}) {
+export function lineChart(el, series, { format = String, tickFormat = format, xLabel = shortDate, xTitle = longDate } = {}) {
   el._chart?.destroy();
   // If the Chart.js CDN didn't load, say so instead of breaking the panel.
   if (typeof Chart === "undefined") {
@@ -63,7 +65,9 @@ export function lineChart(el, series, { format = String, tickFormat = format } =
         borderColor: s.color,
         borderWidth: 2,
         borderJoinStyle: "round",
-        pointRadius: 0,
+        borderDash: s.dash ?? [],
+        pointRadius: s.pointRadius ?? 0,
+        pointBackgroundColor: s.color,
         pointHoverRadius: 4,
         pointHoverBackgroundColor: s.color,
         pointHoverBorderColor: "#0B0E14",
@@ -91,7 +95,7 @@ export function lineChart(el, series, { format = String, tickFormat = format } =
           bodyColor: "#E6E9EF",
           bodyFont: { ...FONT, size: 14, weight: "600" },
           callbacks: {
-            title: (items) => longDate(items[0].label),
+            title: (items) => xTitle(items[0].label),
             label: (item) => (multi ? `${item.dataset.label}: ` : "") + format(item.parsed.y),
           },
         },
@@ -105,7 +109,7 @@ export function lineChart(el, series, { format = String, tickFormat = format } =
             font: FONT,
             maxRotation: 0,
             autoSkipPadding: 24,
-            callback(value) { return shortDate(this.getLabelForValue(value)); },
+            callback(value) { return xLabel(this.getLabelForValue(value)); },
           },
         },
         y: {
