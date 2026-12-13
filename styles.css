@@ -677,12 +677,12 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
   .calc { grid-template-columns: 1fr; }
 }
 @media (max-width: 1023px) {
-  .wrap { padding: 0 24px; }
+  .wrap { padding-inline: 24px; } /* sides only: keeps the view's and footer's vertical spacing */
   .section-head h1 { font-size: 28px; }
 }
 @media (max-width: 639px) {
-  .wrap { padding: 0 16px; }
-  .view { padding-top: 24px; }
+  .wrap { padding-inline: 16px; }
+  .view { padding-top: 24px; padding-bottom: 48px; }
   .header-inner { height: 56px; }
   .brand-name { font-size: 15px; }
   .status { font-size: 12px; }
