@@ -1,0 +1,101 @@
+# Coldwater Terminal
+
+A live market dashboard with a real estate focus: REITs, mortgage rates, Treasuries, homebuilders, commodities, crypto and more, plus a deal calculator that underwrites a property against today's rates. It updates itself every hour during market hours and runs entirely on free services.
+
+**Live site: [maxsmith-projects.github.io/coldwater-terminal](https://maxsmith-projects.github.io/coldwater-terminal/)**
+
+![The Real Estate tab: REIT, ETF and mortgage-rate cards with prices, daily changes and 30-day sparklines](docs/screenshot-dashboard.png)
+
+## What it does
+
+- **14 market sections, 72 tickers.** Indices, Real Estate (REITs and 30/15-year mortgage rates), Rates & Credit, Commodities, Crypto, Mega Caps, Construction & Homebuilders, Banks, Global Funds, Consumer, Defense, Semiconductors, Transports and Healthcare.
+- **A card for every ticker:** price, daily change and a 30-day sparkline. Each section opens with a market-breadth bar showing how many tickers are up or down.
+- **A detail panel for every card:** a 1-month, 6-month or 1-year chart, plus the key stats for that type of asset (market cap, P/E, beta, fund size, day and 52-week range). Every stat has a one-line, plain-English explanation.
+- **A Deal Calculator** that underwrites one property: NOI, cap rate, mortgage payment, loan constant, cash flow and cash-on-cash return. It compares the cap rate with the **live 10-year Treasury yield** and pre-fills the loan rate with the **live 30-year mortgage rate**. It also flags negative leverage, which happens when the debt costs more per year than the property yields, so borrowing lowers the cash return.
+
+![The detail panel for VNQ: a 1-year price chart, fund assets, volume, and day and 52-week ranges](docs/screenshot-detail.png)
+
+![The Deal Calculator: inputs on the left; on the right, a cap rate spread of +124 bp over the 10-year Treasury, a rate ladder, and tiles for NOI, cap rate, payment, loan constant, cash flow and cash-on-cash return](docs/screenshot-deal-calc.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["GitHub Actions<br/>(hourly on weekdays,<br/>daily on weekends)"] --> B["fetch_data.py"]
+    B -->|prices + stats| C["Yahoo Finance<br/>(via yfinance)"]
+    B -->|mortgage rates| D["FRED<br/>(Freddie Mac survey)"]
+    B --> E["data/market.json<br/>committed to the repo"]
+    E --> F["GitHub Pages<br/>static website"]
+    F --> G["Visitor's browser"]
+```
+
+1. A scheduled **GitHub Actions** job runs a Python script every hour while US markets are open (and once a day on weekends, for crypto).
+2. The script reads one config file listing every section and ticker, downloads a year of prices and the key stats, and writes them to a single JSON file.
+3. If the new file changed, the job commits it, and **GitHub Pages** republishes the site automatically.
+4. The website is plain HTML, CSS and JavaScript. It loads that one JSON file and draws everything in the browser.
+
+## Key decisions
+
+| Decision | Why |
+|---|---|
+| A static site, not a server | Free to host, fast to load, nothing to maintain or keep patched. |
+| Fetch data on a schedule, not from the browser | Browsers block direct calls to these data sources, and any API keys would be exposed. |
+| Keep the last good data if a fetch fails | If Yahoo is down, the script exits without overwriting the file, so the site keeps working. |
+| One config file drives everything | Adding a ticker is a one-line change that both the script and the website pick up. |
+| One reusable card, panel and chart | The same components serve all 14 sections, so they stay consistent and new views are cheap to add. |
+| Free data sources only | No paid API keys and no recurring cost. |
+
+## How the project was run
+
+- **Scoped before building.** A written spec defined the sections, layout, data pipeline, calculator formulas and a "definition of done" checklist, with a step-by-step build plan. Each step ended with a commit, so any step can be rolled back.
+- **The riskiest part was tested first.** Before any front-end work, the data pipeline was run on GitHub's servers to confirm Yahoo doesn't block them. Fallback plans were written down in case it did.
+- **Data was checked, not assumed.** The checks caught several real problems:
+  - The lumber futures symbol was no longer valid on Yahoo, so it was replaced with the current contract.
+  - Equity Residential (EQR) had no data after August 2026, so a comparable apartment REIT replaced it.
+  - Yahoo reported a 52-week low of 0% for the 10-year Treasury, so the script now falls back to its own price history.
+- **Issues were fixed at the root.** Two manually triggered runs collided while pushing data. The workflow now queues runs and catches up with the latest commits before pushing. The calculator's leverage check was corrected to use the loan constant (interest plus principal) rather than the interest rate alone.
+- **Every view was verified** at phone, tablet and laptop widths, including the loading state, the error state and a ticker with missing data. The calculator was checked against a worked example: $1.5M price, $12,000/month rent and a 6% rate give NOI of $91,800, a 6.12% cap rate and a $6,744.94 monthly payment.
+
+## Tech stack
+
+- **Front end:** plain HTML, CSS and JavaScript modules, with no framework and no build step. [Chart.js](https://www.chartjs.org/) draws the detail charts; the sparklines are hand-drawn SVG.
+- **Data:** Python 3 with [yfinance](https://github.com/ranaroussi/yfinance) for market data, and [FRED](https://fred.stlouisfed.org/) for weekly mortgage rates.
+- **Automation and hosting:** GitHub Actions and GitHub Pages.
+
+## Run it locally
+
+You need Python 3.
+
+```bash
+# 1. Install the one dependency in a virtual environment
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# 2. (Optional) refresh the data; takes about 30 seconds
+.venv/bin/python scripts/fetch_data.py
+
+# 3. Start a local web server, then open http://localhost:8000
+python3 -m http.server 8000
+```
+
+Opening `index.html` directly from the file system won't work: the browser blocks a page opened that way from loading the data file.
+
+## Project layout
+
+```
+index.html, styles.css    page skeleton and dark theme
+js/                       main.js (tabs and routing), cards, detail panel, chart, formatting
+js/views/                 the section view (used by all 14 sections) and the Deal Calculator
+config/sections.json      every section and ticker: the one place to add or remove one
+scripts/fetch_data.py     downloads the data and writes data/market.json
+.github/workflows/        the hourly refresh job
+SPEC.md                   the full project spec and build plan
+```
+
+## Data and disclaimer
+
+Market data comes from Yahoo Finance (via the unofficial yfinance library) and from FRED (Freddie Mac's weekly mortgage survey). Prices are delayed and may be incomplete. This is a portfolio project, not investment advice.
+
+---
+
+Built by **Maxwell Smith**. [LinkedIn](https://www.linkedin.com/in/maxwelldsmith04)

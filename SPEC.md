@@ -359,7 +359,7 @@ Likely follow-up questions to be ready for: why a static site and not a server (
 - **yfinance is unofficial:** it scrapes Yahoo's public endpoints and is meant for personal and educational use. It can break or get rate-limited. Mitigations: low thread count, hourly runs, the keep-last-good-file rule, and the README credits Yahoo and FRED.
 - **Yahoo may block GitHub's servers:** step 1b checks this before any front-end work, and the fallbacks are listed in §9.
 - **Lumber, QNT and XMR symbols** may need replacing (checked in build step 1).
-- **Open:** your name for the footer (placeholder: "[your name]") and your LinkedIn URL (placeholder link until provided).
+- **Resolved:** footer credit is "Maxwell Smith" with a LinkedIn link and a link to the GitHub repo.
 
 ---
 
