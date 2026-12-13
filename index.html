@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coldwater Terminal</title>
+  <meta name="description" content="A multi-asset market dashboard: stocks, rates, commodities, crypto and real estate, refreshed hourly from free data.">
+  <meta name="theme-color" content="#0B0E14">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#overall-market">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="31" height="31" rx="8" />
+          <polyline class="brand-line" points="7,17 12,12.5 16.5,15 25,8" />
+          <path class="brand-wave" d="M7 23.5q3-2.4 6 0t6 0t6 0" />
+        </svg>
+        <span class="brand-name">Coldwater Terminal</span>
+      </a>
+      <div class="status" id="status"></div>
+    </div>
+    <div class="strip-wrap">
+      <ul class="wrap strip" id="strip" aria-label="Key markets"></ul>
+    </div>
+  </header>
+
+  <nav class="tabs-wrap" aria-label="Sections">
+    <div class="wrap">
+      <div class="tabs" id="tabs"></div>
+    </div>
+  </nav>
+
+  <main class="wrap view" id="view"></main>
+</body>
+</html>
