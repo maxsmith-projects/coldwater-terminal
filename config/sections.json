@@ -1,0 +1,105 @@
+{
+  "sections": [
+    { "id": "overall-market", "label": "Overall Market", "tickers": [
+      { "symbol": "^GSPC", "name": "S&P 500", "type": "index" },
+      { "symbol": "^DJI", "name": "Dow Jones", "type": "index" },
+      { "symbol": "^IXIC", "name": "Nasdaq Composite", "type": "index" },
+      { "symbol": "^VIX", "name": "VIX Volatility", "type": "index" }
+    ]},
+    { "id": "real-estate", "label": "Real Estate", "tickers": [
+      { "symbol": "VNQ", "name": "Vanguard Real Estate ETF", "type": "etf" },
+      { "symbol": "RKT", "name": "Rocket Companies", "type": "stock" },
+      { "symbol": "PLD", "name": "Prologis (Industrial)", "type": "stock" },
+      { "symbol": "O", "name": "Realty Income (Retail)", "type": "stock" },
+      { "symbol": "AMT", "name": "American Tower", "type": "stock" },
+      { "symbol": "MAA", "name": "Mid-America Apt (Residential)", "type": "stock" },
+      { "symbol": "MORTGAGE30US", "name": "30-Yr Fixed Mortgage", "type": "mortgage" },
+      { "symbol": "MORTGAGE15US", "name": "15-Yr Fixed Mortgage", "type": "mortgage" }
+    ]},
+    { "id": "rates-credit", "label": "Rates & Credit", "tickers": [
+      { "symbol": "^IRX", "name": "13-Week T-Bill", "type": "yield" },
+      { "symbol": "^FVX", "name": "5-Year Treasury", "type": "yield" },
+      { "symbol": "^TNX", "name": "10-Year Treasury", "type": "yield" },
+      { "symbol": "^TYX", "name": "30-Year Treasury", "type": "yield" }
+    ]},
+    { "id": "commodities", "label": "Commodities", "tickers": [
+      { "symbol": "GLD", "name": "Gold (SPDR ETF)", "type": "etf" },
+      { "symbol": "SLV", "name": "Silver (iShares ETF)", "type": "etf" },
+      { "symbol": "CL=F", "name": "Crude Oil (WTI)", "type": "future" },
+      { "symbol": "HG=F", "name": "Copper", "type": "future" },
+      { "symbol": "NG=F", "name": "Natural Gas", "type": "future" },
+      { "symbol": "LBR=F", "name": "Lumber", "type": "future" },
+      { "symbol": "LIT", "name": "Lithium & Battery ETF", "type": "etf" }
+    ]},
+    { "id": "crypto", "label": "Crypto", "tickers": [
+      { "symbol": "BTC-USD", "name": "Bitcoin", "type": "crypto" },
+      { "symbol": "XRP-USD", "name": "XRP", "type": "crypto" },
+      { "symbol": "QNT-USD", "name": "Quant", "type": "crypto" },
+      { "symbol": "XMR-USD", "name": "Monero", "type": "crypto" },
+      { "symbol": "ADA-USD", "name": "Cardano", "type": "crypto" },
+      { "symbol": "XLM-USD", "name": "Stellar", "type": "crypto" }
+    ]},
+    { "id": "mega-caps", "label": "Mega Caps", "tickers": [
+      { "symbol": "AAPL", "name": "Apple", "type": "stock" },
+      { "symbol": "MSFT", "name": "Microsoft", "type": "stock" },
+      { "symbol": "GOOGL", "name": "Alphabet", "type": "stock" },
+      { "symbol": "AMZN", "name": "Amazon", "type": "stock" },
+      { "symbol": "META", "name": "Meta Platforms", "type": "stock" },
+      { "symbol": "TSLA", "name": "Tesla", "type": "stock" },
+      { "symbol": "NVDA", "name": "NVIDIA", "type": "stock" }
+    ]},
+    { "id": "construction", "label": "Construction & Homebuilders", "tickers": [
+      { "symbol": "DHI", "name": "D.R. Horton", "type": "stock" },
+      { "symbol": "LEN", "name": "Lennar", "type": "stock" },
+      { "symbol": "PHM", "name": "PulteGroup", "type": "stock" },
+      { "symbol": "SDHC", "name": "Smith Douglas Homes", "type": "stock" },
+      { "symbol": "CAT", "name": "Caterpillar", "type": "stock" },
+      { "symbol": "VMC", "name": "Vulcan Materials", "type": "stock" }
+    ]},
+    { "id": "banks", "label": "Banks", "tickers": [
+      { "symbol": "JPM", "name": "JPMorgan Chase", "type": "stock" },
+      { "symbol": "BAC", "name": "Bank of America", "type": "stock" },
+      { "symbol": "GS", "name": "Goldman Sachs", "type": "stock" },
+      { "symbol": "WFC", "name": "Wells Fargo", "type": "stock" },
+      { "symbol": "MS", "name": "Morgan Stanley", "type": "stock" }
+    ]},
+    { "id": "global-funds", "label": "Global Funds", "tickers": [
+      { "symbol": "VXUS", "name": "Vanguard Total Intl", "type": "etf" },
+      { "symbol": "EFA", "name": "iShares MSCI EAFE", "type": "etf" },
+      { "symbol": "EEM", "name": "iShares Emerging Mkts", "type": "etf" },
+      { "symbol": "FXI", "name": "iShares China Large-Cap", "type": "etf" }
+    ]},
+    { "id": "consumer", "label": "Consumer", "tickers": [
+      { "symbol": "WMT", "name": "Walmart", "type": "stock" },
+      { "symbol": "COST", "name": "Costco", "type": "stock" },
+      { "symbol": "KO", "name": "Coca-Cola", "type": "stock" },
+      { "symbol": "PG", "name": "Procter & Gamble", "type": "stock" },
+      { "symbol": "NKE", "name": "Nike", "type": "stock" }
+    ]},
+    { "id": "defense", "label": "Defense", "tickers": [
+      { "symbol": "LMT", "name": "Lockheed Martin", "type": "stock" },
+      { "symbol": "NOC", "name": "Northrop Grumman", "type": "stock" },
+      { "symbol": "RTX", "name": "RTX", "type": "stock" },
+      { "symbol": "GD", "name": "General Dynamics", "type": "stock" }
+    ]},
+    { "id": "semiconductors", "label": "Semiconductors", "tickers": [
+      { "symbol": "NVDA", "name": "NVIDIA", "type": "stock" },
+      { "symbol": "AMD", "name": "AMD", "type": "stock" },
+      { "symbol": "TSM", "name": "TSMC", "type": "stock" },
+      { "symbol": "AVGO", "name": "Broadcom", "type": "stock" },
+      { "symbol": "SMH", "name": "VanEck Semiconductor ETF", "type": "etf" }
+    ]},
+    { "id": "transports", "label": "Transports", "tickers": [
+      { "symbol": "IYT", "name": "iShares Transportation ETF", "type": "etf" },
+      { "symbol": "UNP", "name": "Union Pacific", "type": "stock" },
+      { "symbol": "FDX", "name": "FedEx", "type": "stock" },
+      { "symbol": "UPS", "name": "UPS", "type": "stock" }
+    ]},
+    { "id": "healthcare", "label": "Healthcare", "tickers": [
+      { "symbol": "XLV", "name": "Health Care Select ETF", "type": "etf" },
+      { "symbol": "UNH", "name": "UnitedHealth", "type": "stock" },
+      { "symbol": "LLY", "name": "Eli Lilly", "type": "stock" },
+      { "symbol": "JNJ", "name": "Johnson & Johnson", "type": "stock" }
+    ]}
+  ]
+}
