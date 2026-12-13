@@ -1,6 +1,6 @@
 // Reusable building blocks: the ticker card and its sparkline.
 
-import { formatPrice, formatChange, displaySymbol, esc } from "./format.js";
+import { formatPrice, formatChange, displaySymbol, directionOf, esc } from "./format.js";
 
 // The last ~30 days of closes. Weekly series (mortgage rates) only have a few
 // points in 30 days, so always keep at least `minPoints`.
@@ -50,18 +50,23 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   const shortSymbol = displaySymbol(symbol);
   if (!hasData) card.classList.add("is-empty");
 
+  // The change text follows the daily move; the sparkline follows its own
+  // 30-day direction, so the line's color always matches its shape.
+  const values = hasData ? recentValues(t.history) : [];
+  const trend = values.length > 1 ? directionOf(values[values.length - 1] - values[0]) : "flat";
+
   card.innerHTML = `
     <span class="card-top">
-      <span class="card-symbol">${esc(shortSymbol)}</span>
+      <span class="card-title">${esc(name)}</span>
       ${t?.type === "mortgage" ? '<span class="tag">Weekly</span>' : ""}
     </span>
-    <span class="card-name">${esc(name)}</span>
+    <span class="card-symbol">${esc(shortSymbol)}</span>
     <span class="card-price">${formatPrice(t?.price, t?.type)}</span>
     <span class="card-change chg ${change.dir}">
       ${hasData ? `${change.arrow} ${change.text}` : "No data"}
       ${hasData && change.sub ? `<span class="card-sub">${change.sub}</span>` : ""}
     </span>
-    ${sparkline(hasData ? recentValues(t.history) : [], change.dir)}`;
+    ${sparkline(values, trend)}`;
 
   const spoken = hasData
     ? `${name} (${shortSymbol}), ${formatPrice(t.price, t.type)}, ${change.dir === "flat" ? "unchanged" : change.dir} ${change.text}`

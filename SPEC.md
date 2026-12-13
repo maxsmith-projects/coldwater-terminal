@@ -198,8 +198,9 @@ Expected size: about 200–300 KB, which is fine for one load.
 ```
 
 ### Ticker card (one reusable component for every section)
-- Symbol (bold), short name (muted), price, daily change with ▲/▼, and a 30-day sparkline.
-- The sparkline and change text are green when up and red when down. The ▲/▼ arrow carries the direction too, so the card doesn't rely on color alone.
+- Plain name as the title (bold, e.g. "S&P 500"), the symbol smaller and muted underneath, then price, daily change with ▲/▼, and a 30-day sparkline.
+- The change text is green or red by the **daily** move. The sparkline is green or red by its own **30-day** direction (last price vs the dashed starting line), so its color always matches its shape. The ▲/▼ arrow carries the daily direction too, so the card doesn't rely on color alone.
+- Where an ETF stands in for a commodity, its label says so (e.g. "Gold (GLD)" in the market strip, "Gold ETF" on the card).
 - On hover, the card lifts slightly and its border brightens. The whole card is clickable and reachable by keyboard (Enter opens it).
 - Price formatting by type:
   - **yield / mortgage:** `4.21%`; change shown in basis points (`+3 bp`)
@@ -229,6 +230,7 @@ Expected size: about 200–300 KB, which is fine for one load.
 
 ### Header status
 - "Updated X min ago" comes from `updatedAt`. The dot next to it is green if the data is less than 2 hours old during market hours and grey otherwise; hovering it shows the exact time in ET.
+- **Step 5:** when markets are closed, the header says so, e.g. "Markets closed · prices as of Fri close", instead of only the update time.
 
 ### Visual style (dark)
 - **Background** `#0B0E14`, **cards** `#131824` with a 1px `#1F2633` border, rounded corners (12px).
@@ -306,7 +308,7 @@ User accounts or watchlists · true real-time / streaming prices · news feeds �
 | 2 | 70m | `index.html` + `styles.css` + `js/` modules: view registry, header, market strip, tabs, card grid, sparklines, number formatting | All 14 tabs render real data locally |
 | 3 | 55m | Detail panel: stats grid by type, ⓘ explanations, `lineChart()` with 1M/6M/1Y | Clicking any card shows the correct stats and chart |
 | 4 | 45m | Deal Calculator tab, including the editable loan rate | Outputs match a hand-checked example (§10) |
-| 5 | 25m | Responsive pass, loading/error states, favicon, footer | Looks right at phone width in the browser's dev tools |
+| 5 | 25m | Responsive pass, loading/error states, favicon, footer, "Markets closed" header status (§6) | Looks right at phone width in the browser's dev tools |
 | 6 | 20m | Turn on GitHub Pages and confirm that scheduled runs update the live site | The live URL loads and shows a recent "Updated" time |
 | 7 | 30m | README with screenshot, live link and "how it works"; final polish | README renders on GitHub |
 

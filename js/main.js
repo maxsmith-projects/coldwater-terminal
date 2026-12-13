@@ -11,7 +11,7 @@ const STRIP = [
   ["^IXIC", "Nasdaq"],
   ["^TNX", "10Y Treasury"],
   ["BTC-USD", "Bitcoin"],
-  ["GLD", "Gold"],
+  ["GLD", "Gold (GLD)"], // the ETF's price, not spot gold
   ["MORTGAGE30US", "30Y Mortgage"],
 ];
 

@@ -34,7 +34,9 @@ export function formatChange(t) {
     const bp = Math.round(t.change * 100);
     return { dir, arrow, text: `${signOf(bp)}${Math.abs(bp)} bp`, sub: t.type === "mortgage" ? "vs last week" : "" };
   }
-  const sub = `${signOf(t.change)}${fixed(t.change, decimalsFor(t.price, t.type))}`;
+  const decimals = decimalsFor(t.price, t.type);
+  const rounded = Number(t.change.toFixed(decimals)); // so a tiny move shows "0.00", not "−0.00"
+  const sub = `${signOf(rounded)}${fixed(rounded, decimals)}`;
   return { dir, arrow, text: t.changePct == null ? "—" : formatPct(t.changePct), sub };
 }
 
