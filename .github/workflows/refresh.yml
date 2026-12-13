@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write  # lets the job push the updated data file
 
+# Only one refresh runs at a time; a run started meanwhile waits its turn.
+concurrency:
+  group: refresh-market-data
+  cancel-in-progress: false
+
 jobs:
   refresh:
     runs-on: ubuntu-latest
@@ -35,5 +40,8 @@ jobs:
             echo "No changes to commit."
           else
             git commit -m "Refresh market data"
+            # Catch up with anything pushed since checkout. If both changed
+            # market.json, keep this run's freshly fetched copy (-X theirs).
+            git pull --rebase -X theirs origin main
             git push
           fi
