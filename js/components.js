@@ -1,18 +1,19 @@
 // Reusable building blocks: the ticker card and its sparkline.
 
-import { formatPrice, formatChange, displaySymbol, directionOf, esc } from "./format.js";
+import { formatPrice, formatChange, formatBig, displaySymbol, directionOf, esc } from "./format.js";
 
-// The last ~30 days of closes. Weekly series (mortgage rates) only have a few
-// points in 30 days, so always keep at least `minPoints`.
-export function recentValues(history, days = 30, minPoints = 8) {
+// The [date, close] pairs from the last `days` calendar days. Weekly series
+// (mortgage rates) only have a few points in a month, so keep at least `minPoints`.
+export function sliceHistory(history, days, minPoints = 8) {
   if (!history?.length) return [];
   const cutoff = new Date(history[history.length - 1][0]);
   cutoff.setDate(cutoff.getDate() - days);
   const from = cutoff.toISOString().slice(0, 10);
-  let points = history.filter(([date]) => date >= from);
-  if (points.length < minPoints) points = history.slice(-minPoints);
-  return points.map(([, close]) => close);
+  const points = history.filter(([date]) => date >= from);
+  return points.length < minPoints ? history.slice(-minPoints) : points;
 }
+
+export const recentValues = (history) => sliceHistory(history, 30).map(([, close]) => close);
 
 // A hand-drawn SVG line chart. The dashed line marks where the period started.
 let gradientId = 0;
@@ -74,4 +75,81 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   card.setAttribute("aria-label", spoken);
   if (onOpen) card.addEventListener("click", () => onOpen(symbol));
   return card;
+}
+
+// ---------- Stats grid (detail panel) ----------
+// Which stats each ticker type shows (SPEC §6). A stat with no value is
+// skipped entirely, never shown as "N/A".
+const ALL = ["stock", "etf", "index", "future", "crypto", "yield", "mortgage"];
+const TRADED = ["stock", "etf", "index", "future", "crypto"];
+const STATS = [
+  {
+    label: "Market cap", needs: ["marketCap"], types: ["stock", "crypto"],
+    tip: "The total value of all shares (or coins) at today's price.",
+    value: (s) => formatBig(s.marketCap),
+  },
+  {
+    label: "Fund assets", needs: ["totalAssets"], types: ["etf"],
+    tip: "The total money invested in the fund (assets under management).",
+    value: (s) => formatBig(s.totalAssets),
+  },
+  {
+    label: "Beta", needs: ["beta"], types: ["stock"],
+    tip: "How much the stock tends to move relative to the S&P 500; 1.0 = same as the market.",
+    value: (s) => s.beta.toFixed(2),
+  },
+  {
+    label: "P/E (trailing)", needs: ["trailingPE"], types: ["stock"],
+    tip: "Price divided by the last 12 months of earnings per share. Higher means investors pay more for each dollar of profit.",
+    value: (s) => s.trailingPE.toFixed(1),
+  },
+  {
+    label: "Volume", needs: ["volume"], types: ["stock", "etf", "future", "crypto"],
+    tip: "How much traded in the latest session. For crypto, the dollar value traded in 24 hours.",
+    value: (s, t) => formatBig(s.volume, t.type === "crypto" ? "$" : ""),
+  },
+  {
+    label: "Avg volume", needs: ["averageVolume"], types: ["stock", "etf", "future", "crypto"],
+    tip: "The average daily volume over the past 3 months, for judging whether today was busy or quiet.",
+    value: (s, t) => formatBig(s.averageVolume, t.type === "crypto" ? "$" : ""),
+  },
+  {
+    label: "Day range", needs: ["dayLow", "dayHigh"], types: TRADED, wide: true,
+    tip: "The lowest and highest price in the latest session. The marker shows the latest price.",
+    range: ["dayLow", "dayHigh"],
+  },
+  {
+    label: "52-week range", needs: ["fiftyTwoWeekLow", "fiftyTwoWeekHigh"], types: ALL, wide: true,
+    tip: "The lowest and highest price over the past year. The marker shows where today's price sits.",
+    range: ["fiftyTwoWeekLow", "fiftyTwoWeekHigh"],
+  },
+];
+
+const usable = (v) => typeof v === "number" && Number.isFinite(v);
+
+export function statGrid(t) {
+  const s = t.stats ?? {};
+  const rows = STATS.filter((st) => st.types.includes(t.type) && st.needs.every((k) => usable(s[k])));
+  if (!rows.length) return "";
+
+  return `<dl class="stat-grid">${rows.map((st, i) => {
+    let value;
+    if (st.range) {
+      const [low, high] = st.range.map((k) => s[k]);
+      const pos = usable(t.price) && high > low ? Math.min(100, Math.max(0, ((t.price - low) / (high - low)) * 100)) : null;
+      value = `<span>${formatPrice(low, t.type)} – ${formatPrice(high, t.type)}</span>
+        ${pos == null ? "" : `<span class="range-bar" aria-hidden="true"><span style="left:${pos.toFixed(1)}%"></span></span>`}`;
+    } else {
+      value = st.value(s, t);
+    }
+    const tipId = `tip-${i}`;
+    return `<div class="stat${st.wide ? " stat-wide" : ""}">
+      <dt>
+        <span>${st.label}</span>
+        <button type="button" class="info" aria-label="What is ${st.label}?" aria-describedby="${tipId}" aria-expanded="false">i</button>
+        <span class="tip" id="${tipId}" role="tooltip">${st.tip}</span>
+      </dt>
+      <dd>${value}</dd>
+    </div>`;
+  }).join("")}</dl>`;
 }

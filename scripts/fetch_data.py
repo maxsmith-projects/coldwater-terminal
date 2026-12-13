@@ -135,6 +135,14 @@ def main():
         entry = prices.get(sym) or {}
         stats, long_name = infos.get(sym, ({}, None))
         stats = {**entry.get("stats", {}), **stats}
+        # Yahoo sometimes reports a 52-week low of 0 (seen on ^TNX). If a value
+        # is missing or not positive, use the year of closes we already have.
+        closes = [c for _, c in entry.get("history", [])]
+        if closes:
+            if not (stats.get("fiftyTwoWeekLow") or 0) > 0:
+                stats["fiftyTwoWeekLow"] = min(closes)
+            if not (stats.get("fiftyTwoWeekHigh") or 0) > 0:
+                stats["fiftyTwoWeekHigh"] = max(closes)
         tickers[sym] = {
             "name": t["name"],
             "longName": long_name or t["name"],

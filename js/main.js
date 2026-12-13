@@ -5,6 +5,7 @@ import { loadMarket, getMarket, getTicker } from "./data.js";
 import { formatPrice, formatChange, esc } from "./format.js";
 import { sectionView } from "./views/sectionView.js";
 import { dealCalcView } from "./views/dealCalcView.js";
+import { openDetail } from "./detail.js";
 
 const STRIP = [
   ["^GSPC", "S&P 500"],
@@ -28,7 +29,7 @@ async function init() {
 
   // The view registry: every tab is one entry here, never hard-coded in the HTML.
   views = [
-    ...getMarket().sections.map((s) => ({ id: s.id, label: s.label, render: (el) => sectionView(el, s) })),
+    ...getMarket().sections.map((s) => ({ id: s.id, label: s.label, render: (el) => sectionView(el, s, { onOpen: openDetail }) })),
     { id: "deal-calc", label: "Deal Calc", render: dealCalcView },
   ];
 
