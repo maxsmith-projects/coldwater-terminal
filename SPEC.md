@@ -23,7 +23,7 @@ A small Python script fetches the data, and GitHub Actions runs it automatically
  │  GitHub Actions (cron, hourly on weekdays)                    │
  │     └─ runs scripts/fetch_data.py                             │
  │           ├─ Yahoo Finance (via yfinance) → prices + stats    │
- │           └─ FRED CSV (no key)            → mortgage rates    │
+ │           └─ FRED CSV (no key)            → rates + housing   │
  │     └─ writes data/market.json, commits it to the repo        │
  │                                                               │
  │  GitHub Pages  ── serves index.html + styles.css + js/        │
@@ -44,7 +44,7 @@ A small Python script fetches the data, and GitHub Actions runs it automatically
 | Sparklines | Hand-drawn inline SVG (~20 lines of JS) | Lightweight; there are about 85 of them across the tabs |
 | Font | Inter (Google Fonts), with tabular numbers | Polished look; numbers line up in columns |
 | Data script | Python 3 + `yfinance` (pandas comes with it) | Free, covers every ticker symbol used here |
-| Mortgage rates | FRED `fredgraph.csv` download (no key needed) | Official Freddie Mac weekly series |
+| Rates & housing data | FRED `fredgraph.csv` download (no key needed) | Official series: weekly mortgage rates (Freddie Mac), daily fed funds, 2-yr Treasury and 2s10s spread, monthly housing starts and permits |
 | Automation | GitHub Actions | Free scheduled runs |
 | Hosting | GitHub Pages | Free; lives in the same repo |
 
@@ -139,7 +139,7 @@ Notes:
    - `change` and `changePct` vs the previous close
    - `history` = 1 year of `[date, close]` pairs (feeds the sparkline and the detail chart)
 3. **Stats:** `yf.Tickers(...).get_info(threads=2)` (a low thread count avoids Yahoo's rate limit). Keep only these fields if present: `marketCap`, `beta`, `trailingPE`, `fiftyTwoWeekHigh`, `fiftyTwoWeekLow`, `dayHigh`, `dayLow`, `volume`, `averageVolume`, `totalAssets` (ETFs), `longName`.
-4. **Mortgage rates:** download `https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US` and `...?id=MORTGAGE15US`. Keep 1 year of weekly values, the latest value, and the change vs the prior week.
+4. **FRED series:** for each of the 7 FRED symbols (weekly `MORTGAGE30US`, `MORTGAGE15US`; daily `EFFR`, `DGS2`, `T10Y2Y`; monthly `HOUST`, `PERMIT`), download `https://fred.stlouisfed.org/graph/fredgraph.csv?id=<ID>`. Keep 1 year of values, the latest value, the change vs the prior observation (week, day or month), and the 52-week high and low.
 5. Write `data/market.json` (shape below). Values the script fails to get are written as `null`; it never crashes on one bad ticker.
 6. **Safety rule:** if most tickers fail (e.g. Yahoo is down), exit **without** overwriting the existing file, so the site keeps the last good data.
 
@@ -336,7 +336,7 @@ User accounts or watchlists · true real-time / streaming prices · news feeds �
 
 ## 10. Definition of done (checked before calling it finished)
 
-- [ ] The live GitHub Pages URL loads in under 2 seconds and shows all 15 sections plus Deal Calc.
+- [ ] The live GitHub Pages URL loads in under 2 seconds and shows all 15 sections plus the Heatmap and Deal Calc tabs.
 - [ ] Every ticker shows a price, a % change and a sparkline (or a clear "—" if its source failed).
 - [ ] Yields and mortgage rates show as % with bp changes. Crypto and indices are formatted correctly.
 - [ ] Clicking a card opens the detail panel; the 1M/6M/1Y toggles work; stats with no value are hidden.
@@ -346,6 +346,7 @@ User accounts or watchlists · true real-time / streaming prices · news feeds �
 - [ ] A manual run of the GitHub Action updates `market.json`, and the site shows the new "Updated" time.
 - [ ] Looks polished at about 375px (phone) and about 1440px (laptop) widths, with no layout breaks.
 - [ ] There are no errors in the browser's developer console.
+- [ ] Phase 2 (§13): heatmap tiles are sized and colored correctly and open the detail panel; the Rates & Credit yield curve shows today's and 1-month-ago curves; the Overall Market top movers show 3 gainers and 3 losers, and each opens its detail panel.
 - [ ] The README has a screenshot, the live link, an architecture summary and run instructions.
 
 ---

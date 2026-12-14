@@ -15,7 +15,13 @@ A live market dashboard with a real estate focus: REITs, mortgage rates, Treasur
 - **A detail panel for every card:** a 1-month, 6-month or 1-year chart, plus the key stats for that type of asset (market cap, P/E, beta, fund size, day and 52-week range). Every stat has a one-line, plain-English explanation.
 - **A Deal Calculator** that underwrites one property: NOI, cap rate, mortgage payment, loan constant, cash flow and cash-on-cash return. It compares the cap rate with the **live 10-year Treasury yield** and pre-fills the loan rate with the **live 30-year mortgage rate**. It also flags negative leverage, which happens when the debt costs more per year than the property yields, so borrowing lowers the cash return.
 
-![The detail panel for VNQ: a 1-year price chart, fund assets, volume, and day and 52-week ranges](docs/screenshot-detail.png)
+![The Heatmap tab: one treemap per section, tiles sized by market cap and colored green or red by today's move](docs/screenshot-heatmap.png)
+
+![Top movers on the Overall Market tab: the day's 3 biggest gainers and 3 biggest losers across all tickers](docs/screenshot-top-movers.png)
+
+![The Treasury yield curve on the Rates & Credit tab: today's curve from 3 months to 30 years, with the curve from 1 month ago dashed](docs/screenshot-yield-curve.png)
+
+![The detail panel for VNQ: a 6-month price chart, fund assets, volume, and day and 52-week ranges](docs/screenshot-detail.png)
 
 ![The Deal Calculator: inputs on the left; on the right, a cap rate spread of +124 bp over the 10-year Treasury, a rate ladder, and tiles for NOI, cap rate, payment, loan constant, cash flow and cash-on-cash return](docs/screenshot-deal-calc.png)
 
@@ -61,7 +67,7 @@ flowchart LR
 ## Tech stack
 
 - **Front end:** plain HTML, CSS and JavaScript modules, with no framework and no build step. [Chart.js](https://www.chartjs.org/) draws the detail charts; the sparklines are hand-drawn SVG.
-- **Data:** Python 3 with [yfinance](https://github.com/ranaroussi/yfinance) for market data, and [FRED](https://fred.stlouisfed.org/) for weekly mortgage rates.
+- **Data:** Python 3 with [yfinance](https://github.com/ranaroussi/yfinance) for market data, and [FRED](https://fred.stlouisfed.org/) for mortgage rates, the fed funds rate, the 2-year Treasury, the 2s10s spread, and housing starts and permits.
 - **Automation and hosting:** GitHub Actions and GitHub Pages.
 
 ## Run it locally
