@@ -4,7 +4,7 @@
 
 import { getTicker } from "./data.js";
 import { lineChart } from "./chart.js";
-import { statGrid, sliceHistory } from "./components.js";
+import { statGrid, sliceHistory, staleSince } from "./components.js";
 import { formatPrice, formatChange, formatPct, displaySymbol, directionOf, isRate, esc } from "./format.js";
 
 const RANGES = [
@@ -112,10 +112,11 @@ const changeInner = (change) => `
 
 function sourceText(t) {
   if (t.live) return "Price: live from Coinbase; the change is over the last 24 hours. Chart and stats: Yahoo Finance, via yfinance.";
-  return t.type === "mortgage" ? "Source: Freddie Mac weekly mortgage survey, via FRED."
+  const since = staleSince(t);
+  return (since ? `No new data since ${since}. ` : "") + (t.type === "mortgage" ? "Source: Freddie Mac weekly mortgage survey, via FRED."
     : t.type === "housing" ? "Source: U.S. Census Bureau, via FRED. Thousands of units at a seasonally adjusted annual rate; released monthly with a lag."
     : t.source === "fred" ? "Source: Federal Reserve Bank of St. Louis (FRED)."
-    : "Source: Yahoo Finance, via yfinance. Prices may be delayed.";
+    : "Source: Yahoo Finance, via yfinance. Prices may be delayed.");
 }
 
 // Live crypto prices: if the open panel shows one of these symbols, update its

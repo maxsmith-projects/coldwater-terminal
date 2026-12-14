@@ -15,6 +15,12 @@ export function sliceHistory(history, days, minPoints = 8) {
 
 export const recentValues = (history) => sliceHistory(history, 30).map(([, close]) => close);
 
+// "Dec 11" for a ticker whose data stopped updating (stale in market.json), else null.
+export function staleSince(t) {
+  const iso = t?.stale && !t.live ? t.history?.at(-1)?.[0] : null;
+  return iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
+}
+
 // A hand-drawn SVG line chart. The dashed line marks where the period started.
 let gradientId = 0;
 export function sparkline(values, dir) {
@@ -58,12 +64,14 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   // 30-day direction, so the line's color always matches its shape.
   const values = hasData ? recentValues(t.history) : [];
   const trend = values.length > 1 ? directionOf(values[values.length - 1] - values[0]) : "flat";
+  const since = hasData ? staleSince(t) : null;
 
   card.dataset.symbol = symbol;
   card.innerHTML = `
     <span class="card-top">
       <span class="card-title">${esc(name)}</span>
-      ${t?.frequency === "weekly" || t?.frequency === "monthly" ? `<span class="tag">${t.frequency === "weekly" ? "Weekly" : "Monthly"}</span>` : ""}
+      ${since ? `<span class="tag tag-stale" title="No new data since ${since}">As of ${since}</span>`
+        : t?.frequency === "weekly" || t?.frequency === "monthly" ? `<span class="tag">${t.frequency === "weekly" ? "Weekly" : "Monthly"}</span>` : ""}
     </span>
     <span class="card-symbol">${esc(shortSymbol)}</span>
     <span class="card-price">${formatPrice(t?.price, t?.type)}</span>
@@ -83,6 +91,7 @@ export function updateCard(card, t) {
   const el = card.querySelector(".card-change");
   el.className = `card-change chg ${change.dir}`;
   el.innerHTML = changeInner(true, change);
+  if (t.live) card.querySelector(".tag-stale")?.remove(); // a live price is current again
   card.setAttribute("aria-label", cardLabel(card.dataset.symbol, t, change, true));
 }
 
@@ -93,8 +102,9 @@ const changeInner = (hasData, change) => `
 function cardLabel(symbol, t, change, hasData) {
   const name = t?.name ?? symbol;
   const shortSymbol = displaySymbol(symbol);
+  const since = staleSince(t);
   return hasData
-    ? `${name} (${shortSymbol}), ${formatPrice(t.price, t.type)}, ${change.dir === "flat" ? "unchanged" : change.dir} ${change.text}`
+    ? `${name} (${shortSymbol}), ${formatPrice(t.price, t.type)}, ${change.dir === "flat" ? "unchanged" : change.dir} ${change.text}${since ? `, data as of ${since}` : ""}`
     : `${name} (${shortSymbol}), no data`;
 }
 

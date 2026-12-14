@@ -11,7 +11,7 @@ import json
 import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yfinance as yf
@@ -32,6 +32,14 @@ def round_price(value):
     return round(float(value), 4 if abs(value) < 10 else 2)
 
 
+def change_fields(last, prev):
+    """The move from prev to last, in price units and percent."""
+    return {
+        "change": round_price(last - prev),
+        "changePct": round((last - prev) / prev * 100, 2) if prev else None,
+    }
+
+
 def build_entry(closes):
     """Turn a list of (date, close) pairs into price, change and history."""
     if len(closes) < 2:
@@ -39,10 +47,23 @@ def build_entry(closes):
     last, prev = closes[-1][1], closes[-2][1]
     return {
         "price": round_price(last),
-        "change": round_price(last - prev),
-        "changePct": round((last - prev) / prev * 100, 2) if prev else None,
+        **change_fields(last, prev),
         "history": [[d, round_price(c)] for d, c in closes],
     }
+
+
+def check_dates(entry, is_crypto, sessions, today):
+    """Look for a missing session between the last two closes, and for a last
+    close older than it should be. Crypto trades every day; everything else
+    is compared with the S&P 500's trading days (`sessions`, sorted).
+    Returns (gap, stale)."""
+    dates = [date.fromisoformat(d) for d, _ in entry["history"][-2:]]
+    prev, last = dates
+    if is_crypto:
+        return (last - prev).days > 1, last < today - timedelta(days=1)
+    gap = any(prev < s < last for s in sessions)
+    stale = bool(sessions) and last < sessions[-1]
+    return gap, stale
 
 
 def closes_from_frame(frame):
@@ -75,13 +96,14 @@ def fetch_yahoo_prices(symbols):
 
 
 def fetch_info(sym):
-    """Get the stats we display (market cap, P/E, 52-week range...)."""
+    """Get the stats we display (market cap, P/E, 52-week range...), plus
+    Yahoo's previous close, used when the daily history skips a session."""
     try:
         info = yf.Ticker(sym).info or {}
     except Exception:
-        return sym, {}, None
+        return sym, {}, None, None
     stats = {k: info[k] for k in STAT_FIELDS if info.get(k) is not None}
-    return sym, stats, info.get("longName")
+    return sym, stats, info.get("longName"), info.get("regularMarketPreviousClose")
 
 
 def fetch_fred(series_id):
@@ -125,16 +147,35 @@ def main():
 
     print("Downloading stats (2 at a time to stay under Yahoo's rate limit)...")
     with ThreadPoolExecutor(max_workers=2) as pool:
-        infos = {sym: (stats, long_name) for sym, stats, long_name in pool.map(fetch_info, yahoo_syms)}
+        infos = {sym: rest for sym, *rest in pool.map(fetch_info, yahoo_syms)}
 
     print(f"Downloading {len(fred_syms)} series from FRED...")
     for sym in fred_syms:
         prices[sym] = fetch_fred(sym)
 
+    # The S&P 500's dates are the trading sessions other Yahoo tickers should have.
+    sessions = [date.fromisoformat(d) for d, _ in (prices.get("^GSPC") or {}).get("history", [])]
+    today = datetime.now(timezone.utc).date()
+    gaps, stale_syms = [], []
+
     tickers = {}
     for sym, t in meta.items():
         entry = prices.get(sym) or {}
-        stats, long_name = infos.get(sym, ({}, None))
+        stats, long_name, prev_close = infos.get(sym, ({}, None, None))
+        stale = False
+        # Yahoo's history sometimes skips a day (crypto was missing Dec 13), which
+        # would make the "daily" change span two sessions. Use Yahoo's own previous
+        # close instead, or leave the change blank if it has none.
+        if entry and t.get("source") != "fred":
+            gap, stale = check_dates(entry, t["type"] == "crypto", sessions, today)
+            if gap:
+                gaps.append(sym)
+                if prev_close:
+                    entry.update(change_fields(entry["price"], prev_close))
+                else:
+                    entry.update(change=None, changePct=None)
+            if stale:
+                stale_syms.append(sym)
         stats = {**entry.get("stats", {}), **stats}
         # Yahoo sometimes reports a 52-week low of 0 (seen on ^TNX). If a value
         # is missing or not positive, use the year of closes we already have.
@@ -153,6 +194,7 @@ def main():
             "price": entry.get("price"),
             "change": entry.get("change"),
             "changePct": entry.get("changePct"),
+            "stale": stale,
             "stats": stats,
             "history": entry.get("history", []),
         }
@@ -164,6 +206,10 @@ def main():
     print(f"Got prices for {ok}/{len(tickers)} tickers.")
     if failed:
         print(f"  Missing: {', '.join(failed)}")
+    if gaps:
+        print(f"  History skips a session before the last close (change uses Yahoo's previous close): {', '.join(gaps)}")
+    if stale_syms:
+        print(f"  Stale (last close older than expected): {', '.join(stale_syms)}")
 
     # Safety rule: if most tickers failed, keep the last good file.
     if ok < len(tickers) / 2:
