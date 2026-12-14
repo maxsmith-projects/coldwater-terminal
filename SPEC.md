@@ -171,7 +171,7 @@ Notes:
 Expected size: about 200–300 KB, which is fine for one load.
 
 ### `.github/workflows/refresh.yml`
-- **Schedule (UTC cron):** hourly from 13:30 to 21:30 on weekdays (`30 13-21 * * 1-5`), which covers US market hours plus one run after the close. It also runs once a day on weekends (`0 16 * * 0,6`) so crypto stays fresh. It can be started by hand too (`workflow_dispatch`), which is useful for demos.
+- **Schedule (UTC cron):** hourly from 13:17 to 21:17 on weekdays (`17 13-21 * * 1-5`), which covers US market hours plus one run after the close. It also runs once a day on weekends (`17 16 * * 0,6`) so crypto stays fresh. It can be started by hand too (`workflow_dispatch`), which is useful for demos.
 - Daylight saving time shifts this window by an hour. That's acceptable, and the spec doesn't try to correct for it.
 - GitHub may start scheduled runs a few minutes late. That's acceptable too.
 - Steps: check out the repo → set up Python → `pip install -r requirements.txt` → run the script → commit `data/market.json` only if it changed → push. GitHub Pages then redeploys on its own.

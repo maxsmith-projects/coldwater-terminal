@@ -3,8 +3,8 @@ name: Refresh market data
 
 on:
   schedule:
-    - cron: "30 13-21 * * 1-5"  # hourly 13:30–21:30 UTC on weekdays (US market hours + 1 run after close)
-    - cron: "0 16 * * 0,6"      # once a day on weekends, so crypto stays fresh
+    - cron: "17 13-21 * * 1-5"  # hourly 13:17–21:17 UTC on weekdays (US market hours + 1 run after close)
+    - cron: "17 16 * * 0,6"     # once a day on weekends, so crypto stays fresh
   workflow_dispatch:             # adds a "Run workflow" button in the Actions tab
 
 permissions:
