@@ -1,14 +1,16 @@
 // Entry point: loads the data, builds the header, market strip and tabs,
 // and shows the tab named in the URL hash (#real-estate).
 
-import { loadMarket, getMarket, getTicker } from "./data.js";
+import { loadMarket, getMarket, getTicker, getSection } from "./data.js";
 import { formatPrice, formatChange, esc } from "./format.js";
-import { sectionView } from "./views/sectionView.js";
+import { sectionView, updateSectionHead } from "./views/sectionView.js";
 import { dealCalcView } from "./views/dealCalcView.js";
 import { heatmapView } from "./views/heatmapView.js";
 import { topMovers } from "./views/topMovers.js";
 import { yieldCurve } from "./views/yieldCurve.js";
-import { openDetail } from "./detail.js";
+import { openDetail, refreshDetail } from "./detail.js";
+import { updateCard } from "./components.js";
+import { startLive } from "./live.js";
 
 const STRIP = [
   ["^GSPC", "S&P 500"],
@@ -21,6 +23,7 @@ const STRIP = [
 
 const $ = (id) => document.getElementById(id);
 let views = [];
+let currentId = null;
 
 // Shows skeleton cards, loads the data, then builds the page once.
 // If the data fails to load, shows a message with a Retry button.
@@ -96,6 +99,19 @@ function setup() {
   document.fonts?.ready.then(() => { moveIndicator(); scrollTabIntoView(false); updateTabFade(); });
   route(false);
   updateTabFade();
+  startLive({ onPrices: repaintLive, onStatus: (on) => { $("live").hidden = !on; } });
+}
+
+// Live crypto prices arrived for these symbols: update them in place on the
+// strip, the cards, the open tab's summary line and the detail panel.
+function repaintLive(symbols) {
+  if (STRIP.some(([s]) => symbols.has(s))) renderStrip();
+  for (const card of $("view").querySelectorAll(".card[data-symbol]")) {
+    if (symbols.has(card.dataset.symbol)) updateCard(card, getTicker(card.dataset.symbol));
+  }
+  const section = getSection(currentId);
+  if (section?.tickers.some((s) => symbols.has(s))) updateSectionHead($("view"), section);
+  refreshDetail(symbols);
 }
 
 function updateTabFade() {
@@ -139,7 +155,7 @@ function renderStatus() {
     return;
   }
   const close = lastClose();
-  status.title = `Stocks, funds and rates as of ${close.long}. Crypto trades around the clock and updates with each refresh. Data updated ${exact} ET.`;
+  status.title = `Stocks, funds and rates as of ${close.long}. Crypto trades around the clock: it streams live from Coinbase while the Live badge shows, and otherwise updates with each refresh. Data updated ${exact} ET.`;
   status.innerHTML = `<span class="status-long">Markets closed · prices as of ${close.short}</span>
     <span class="status-short">Closed · ${close.short}</span>
     <span class="dot" role="img" aria-label="Markets closed"></span>`;
@@ -184,6 +200,7 @@ function route(smooth = true) {
     else tab.removeAttribute("aria-current");
   }
 
+  currentId = view.id;
   const el = $("view");
   el.replaceChildren();
   view.render(el);

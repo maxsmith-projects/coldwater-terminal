@@ -75,6 +75,29 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   cursor: default;
 }
 .status-short { display: none; }
+.header-right { display: flex; align-items: center; gap: 16px; }
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--up);
+  cursor: default;
+}
+.live-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-badge::before { animation: none; } }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: 0.6; }
 .dot.is-live { background: var(--up); opacity: 1; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); }
 
@@ -685,7 +708,9 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
   .view { padding-top: 24px; padding-bottom: 48px; }
   .header-inner { height: 56px; }
   .brand-name { font-size: 15px; }
-  .status { font-size: 12px; }
+  .status { font-size: 12px; white-space: nowrap; }
+  .brand, .header-right { gap: 8px; }
+  .live-badge { padding: 1px 6px; font-size: 11px; gap: 4px; }
   .status-long { display: none; }
   .status-short { display: inline; }
   .strip { min-height: 40px; }

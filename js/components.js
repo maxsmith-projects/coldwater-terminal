@@ -59,6 +59,7 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   const values = hasData ? recentValues(t.history) : [];
   const trend = values.length > 1 ? directionOf(values[values.length - 1] - values[0]) : "flat";
 
+  card.dataset.symbol = symbol;
   card.innerHTML = `
     <span class="card-top">
       <span class="card-title">${esc(name)}</span>
@@ -66,18 +67,35 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
     </span>
     <span class="card-symbol">${esc(shortSymbol)}</span>
     <span class="card-price">${formatPrice(t?.price, t?.type)}</span>
-    <span class="card-change chg ${change.dir}">
-      ${hasData ? `${change.arrow} ${change.text}` : "No data"}
-      ${hasData && change.sub ? `<span class="card-sub">${change.sub}</span>` : ""}
-    </span>
+    <span class="card-change chg ${change.dir}">${changeInner(hasData, change)}</span>
     ${sparkline(values, trend)}`;
 
-  const spoken = hasData
-    ? `${name} (${shortSymbol}), ${formatPrice(t.price, t.type)}, ${change.dir === "flat" ? "unchanged" : change.dir} ${change.text}`
-    : `${name} (${shortSymbol}), no data`;
-  card.setAttribute("aria-label", spoken);
+  card.setAttribute("aria-label", cardLabel(symbol, t, change, hasData));
   if (onOpen) card.addEventListener("click", () => onOpen(symbol));
   return card;
+}
+
+// Updates a card's price and change in place (live crypto prices), without
+// rebuilding it, so the sparkline doesn't replay and focus stays put.
+export function updateCard(card, t) {
+  const change = formatChange(t);
+  card.querySelector(".card-price").textContent = formatPrice(t.price, t.type);
+  const el = card.querySelector(".card-change");
+  el.className = `card-change chg ${change.dir}`;
+  el.innerHTML = changeInner(true, change);
+  card.setAttribute("aria-label", cardLabel(card.dataset.symbol, t, change, true));
+}
+
+const changeInner = (hasData, change) => `
+  ${hasData ? `${change.arrow} ${change.text}` : "No data"}
+  ${hasData && change.sub ? `<span class="card-sub">${change.sub}</span>` : ""}`;
+
+function cardLabel(symbol, t, change, hasData) {
+  const name = t?.name ?? symbol;
+  const shortSymbol = displaySymbol(symbol);
+  return hasData
+    ? `${name} (${shortSymbol}), ${formatPrice(t.price, t.type)}, ${change.dir === "flat" ? "unchanged" : change.dir} ${change.text}`
+    : `${name} (${shortSymbol}), no data`;
 }
 
 // ---------- Stats grid (detail panel) ----------

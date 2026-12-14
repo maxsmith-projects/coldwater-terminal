@@ -23,6 +23,17 @@ export function sectionView(el, section, { onOpen } = {}) {
   el.append(head, grid);
 }
 
+// Live crypto prices: refresh the summary line, and the breadth bar only if
+// its counts changed (replacing it replays its grow animation).
+export function updateSectionHead(el, section) {
+  const tickers = section.tickers.map((symbol) => [symbol, getTicker(symbol)]);
+  const summary = el.querySelector(".section-summary");
+  if (summary) summary.outerHTML = breadthSummary(tickers);
+  const bar = el.querySelector(".breadth");
+  const { up, flat, down } = counts(tickers);
+  if (bar && bar.dataset.counts !== `${up}/${flat}/${down}`) bar.outerHTML = breadthBar(tickers);
+}
+
 // Left out of the breadth count and the average: the VIX (expected
 // volatility, which usually falls when stocks rise), the dollar index (a
 // currency, not a market advancing), and monthly economic data.
@@ -61,5 +72,5 @@ function breadthSummary(tickers) {
 function breadthBar(tickers) {
   const { up, flat, down } = counts(tickers);
   const seg = (cls, n) => (n ? `<span class="${cls}" style="flex-grow:${n}"></span>` : "");
-  return `<div class="breadth" aria-hidden="true">${seg("up", up)}${seg("flat", flat)}${seg("down", down)}</div>`;
+  return `<div class="breadth" data-counts="${up}/${flat}/${down}" aria-hidden="true">${seg("up", up)}${seg("flat", flat)}${seg("down", down)}</div>`;
 }

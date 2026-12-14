@@ -58,6 +58,7 @@ coldwater-terminal/
 ├── styles.css                 # dark theme, card grid, detail panel, responsive rules
 ├── js/                        # plain ES modules (<script type="module">), no build step
 │   ├── main.js                # loads data, builds tab bar from the view registry, routing
+│   ├── live.js                # live crypto prices over Coinbase's public WebSocket (§13)
 │   ├── data.js                # fetches market.json; helpers: getTicker(), getSection()
 │   ├── format.js              # price/%/bp/big-number formatting by type
 │   ├── components.js          # tickerCard(), sparkline(), statGrid()
@@ -300,7 +301,7 @@ A simple one-property underwriting tool. Its numbers update as you type, and two
 
 ## 8. Out of scope (stays out for the 6-hour budget)
 
-User accounts or watchlists · true real-time / streaming prices · news feeds · search for arbitrary tickers · light theme · historical deal comparisons · a backend server or database · tests beyond manual checks · custom domain.
+User accounts or watchlists · real-time prices for stocks, funds and rates (crypto was added later, §13) · news feeds · search for arbitrary tickers · light theme · historical deal comparisons · a backend server or database · tests beyond manual checks · custom domain.
 
 ---
 
@@ -370,7 +371,7 @@ Likely follow-up questions to be ready for: why a static site and not a server (
 
 ## 13. Phase 2
 
-These were documented so the first build left room for them. The heatmap, yield curve and top movers are **built**; the compare view is not yet.
+These were documented so the first build left room for them. The heatmap, yield curve, top movers and live crypto prices are **built**; the compare view is not yet.
 
 ### Market heatmap tab (built)
 - A **Heatmap** tab, second in the tab bar. Each section gets its own panel (ordered by total size, total shown in the panel header) holding a treemap. Each tile's **size** is its market cap (fund assets, `totalAssets`, for ETFs) and its **color** is its daily % change (deep red, through neutral grey, to deep green, capped at ±3%). Clicking a tile opens the same detail panel.
@@ -384,6 +385,13 @@ These were documented so the first build left room for them. The heatmap, yield 
 
 ### Top movers (built)
 - Under the Overall Market cards: the 3 biggest daily % gainers and losers across every ticker (each counted once). Rates (they move in bp), weekly and monthly data, and the VIX (it swings ±10% on ordinary days) are left out. Clicking a row opens the detail panel. File: `js/views/topMovers.js`.
+
+### Live crypto prices (built)
+- The browser connects to Coinbase's public WebSocket feed (`wss://ws-feed.exchange.coinbase.com`, `ticker` channel, no API key) and subscribes to every `crypto` ticker. Coinbase product ids match the Yahoo symbols (`BTC-USD`), so no mapping is needed. A coin Coinbase doesn't list (Monero, `XMR-USD`) gets a harmless "not a valid product" error, the rest still stream, and it keeps its hourly data.
+- Each message updates the ticker's price and its change vs `open_24h` (the price 24 hours earlier, the usual crypto "24h change"). The detail panel's source line says so. Updates are batched into at most one repaint a second, done in place: crypto cards, the Crypto tab's breadth summary, the market strip's Bitcoin and the open detail panel. The chart, sparkline and stats keep the hourly data. The heatmap and top movers pick up the new prices the next time they are drawn.
+- A green "Live" badge in the header shows only while prices are arriving.
+- **Reconnect:** a dropped link retries after 1s, 2s, 4s… up to 60s. A link silent for 90s is treated as dropped. **Fallback:** after 3 failed tries in a row, the hourly prices are put back until the stream returns. **Paused** while the browser tab is hidden (Page Visibility API); it reconnects when the tab is shown again.
+- File: `js/live.js`, plus `updateCard()` in `components.js`, `updateSectionHead()` in `sectionView.js` and `refreshDetail()` in `detail.js`.
 
 ### Compare view
 - Pick two tickers and overlay them on one chart, both rebased to 100 at the start of the range so different price levels compare fairly. It uses the same 1M/6M/1Y toggle.

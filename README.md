@@ -41,6 +41,7 @@ flowchart LR
 2. The script reads one config file listing every section and ticker, downloads a year of prices and the key stats, and writes them to a single JSON file.
 3. If the new file changed, the job commits it, and **GitHub Pages** republishes the site automatically.
 4. The website is plain HTML, CSS and JavaScript. It loads that one JSON file and draws everything in the browser.
+5. **Crypto streams live.** The browser also connects to Coinbase's free public WebSocket feed (no API key) and updates crypto prices and 24-hour changes in real time on the Crypto tab, the market strip and the detail panel, with a small "Live" badge in the header. It reconnects by itself if the link drops, pauses while the browser tab is hidden, and goes back to the hourly prices if the stream keeps failing. Monero isn't listed on Coinbase, so it stays on hourly data.
 
 ## Key decisions
 
@@ -48,6 +49,7 @@ flowchart LR
 |---|---|
 | A static site, not a server | Free to host, fast to load, nothing to maintain or keep patched. |
 | Fetch data on a schedule, not from the browser | Browsers block direct calls to these data sources, and any API keys would be exposed. |
+| Except crypto, which streams from Coinbase | Coinbase's public WebSocket feed allows browser connections and needs no key, so crypto (which trades around the clock) can be live at no cost. The hourly data stays as the fallback. |
 | Keep the last good data if a fetch fails | If Yahoo is down, the script exits without overwriting the file, so the site keeps working. |
 | One config file drives everything | Adding a ticker is a one-line change that both the script and the website pick up. |
 | One reusable card, panel and chart | The same components serve all 15 sections, so they stay consistent and new views are cheap to add. |
@@ -92,7 +94,8 @@ Opening `index.html` directly from the file system won't work: the browser block
 
 ```
 index.html, styles.css    page skeleton and dark theme
-js/                       main.js (tabs and routing), cards, detail panel, chart, formatting
+js/                       main.js (tabs and routing), cards, detail panel, chart, formatting,
+                          live.js (live crypto prices from Coinbase)
 js/views/                 the section view (used by all 15 sections), heatmap, yield curve,
                           top movers and the Deal Calculator
 config/sections.json      every section and ticker: the one place to add or remove one
@@ -103,7 +106,7 @@ SPEC.md                   the full project spec and build plan
 
 ## Data and disclaimer
 
-Market data comes from Yahoo Finance (via the unofficial yfinance library) and from FRED, the St. Louis Fed's data service (mortgage rates, Treasury yields, the fed funds rate, and housing starts and permits). Prices are delayed and may be incomplete. This is a portfolio project, not investment advice.
+Market data comes from Yahoo Finance (via the unofficial yfinance library) and from FRED, the St. Louis Fed's data service (mortgage rates, Treasury yields, the fed funds rate, and housing starts and permits). Live crypto prices come from Coinbase's public feed. Other prices are delayed and may be incomplete. This is a portfolio project, not investment advice.
 
 ---
 

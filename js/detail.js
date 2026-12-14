@@ -76,11 +76,6 @@ function toggleTip(btn, open) {
 function panelHtml(symbol, t) {
   const change = formatChange(t);
   const showLong = t.longName && t.longName !== t.name;
-  const source =
-    t.type === "mortgage" ? "Source: Freddie Mac weekly mortgage survey, via FRED."
-    : t.type === "housing" ? "Source: U.S. Census Bureau, via FRED. Thousands of units at a seasonally adjusted annual rate; released monthly with a lag."
-    : t.source === "fred" ? "Source: Federal Reserve Bank of St. Louis (FRED)."
-    : "Source: Yahoo Finance, via yfinance. Prices may be delayed.";
 
   return `
     <header class="detail-head">
@@ -97,10 +92,7 @@ function panelHtml(symbol, t) {
     </header>
 
     <p class="detail-price">${formatPrice(t.price, t.type)}</p>
-    <p class="detail-change chg ${change.dir}">
-      ${change.arrow} ${change.text}
-      ${change.sub ? `<span class="card-sub">${change.sub}</span>` : ""}
-    </p>
+    <p class="detail-change chg ${change.dir}">${changeInner(change)}</p>
 
     <div class="range-row">
       <div class="seg" role="group" aria-label="Chart range">
@@ -111,7 +103,32 @@ function panelHtml(symbol, t) {
     <div class="detail-chart"><canvas role="img"></canvas></div>
 
     ${statGrid(t)}
-    <p class="detail-source">${source}</p>`;
+    <p class="detail-source">${sourceText(t)}</p>`;
+}
+
+const changeInner = (change) => `
+  ${change.arrow} ${change.text}
+  ${change.sub ? `<span class="card-sub">${change.sub}</span>` : ""}`;
+
+function sourceText(t) {
+  if (t.live) return "Price: live from Coinbase; the change is over the last 24 hours. Chart and stats: Yahoo Finance, via yfinance.";
+  return t.type === "mortgage" ? "Source: Freddie Mac weekly mortgage survey, via FRED."
+    : t.type === "housing" ? "Source: U.S. Census Bureau, via FRED. Thousands of units at a seasonally adjusted annual rate; released monthly with a lag."
+    : t.source === "fred" ? "Source: Federal Reserve Bank of St. Louis (FRED)."
+    : "Source: Yahoo Finance, via yfinance. Prices may be delayed.";
+}
+
+// Live crypto prices: if the open panel shows one of these symbols, update its
+// price, change and source line in place (the chart keeps the daily history).
+export function refreshDetail(symbols) {
+  if (!dialog?.open || !current || !symbols.has(current.symbol)) return;
+  const { t } = current;
+  const change = formatChange(t);
+  dialog.querySelector(".detail-price").textContent = formatPrice(t.price, t.type);
+  const el = dialog.querySelector(".detail-change");
+  el.className = `detail-change chg ${change.dir}`;
+  el.innerHTML = changeInner(change);
+  dialog.querySelector(".detail-source").textContent = sourceText(t);
 }
 
 // Draws (or redraws) the chart for the selected range. The line is green or
