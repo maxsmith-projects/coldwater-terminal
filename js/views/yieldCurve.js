@@ -19,6 +19,16 @@ const MATURITIES = [
 const shortDate = (iso) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
+// The same day one month earlier, clamped to the end of that month:
+// "2026-03-31" → "2026-02-28" (plain setMonth would roll over to Mar 3).
+export function monthBefore(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const lastDay = new Date(y, m - 1, 0).getDate(); // days in the previous month
+  const past = new Date(y, m - 2, Math.min(d, lastDay));
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}`;
+}
+
 // The last value on or before `iso` (markets are closed some days).
 const valueOn = (history, iso) => history.filter(([date]) => date <= iso).at(-1)?.[1] ?? null;
 
@@ -29,9 +39,7 @@ export function yieldCurve(el) {
 
   // "1 month ago" is one calendar month before the latest date in the data.
   const latest = rows.map((r) => r.t.history.at(-1)[0]).sort().at(-1);
-  const past = new Date(`${latest}T12:00:00`);
-  past.setMonth(past.getMonth() - 1);
-  const pastIso = past.toISOString().slice(0, 10);
+  const pastIso = monthBefore(latest);
 
   const today = rows.map((r) => [r.label, r.t.price]);
   const before = rows.map((r) => [r.label, valueOn(r.t.history, pastIso)]);
