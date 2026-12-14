@@ -137,12 +137,13 @@ Notes:
 1. Read `config/sections.json` and collect the unique symbols (86: 79 from Yahoo, 7 from FRED, marked `"source": "fred"`).
 2. **Price history:** a single `yf.download(symbols, period="1y", interval="1d")` call. From each ticker's daily closes, compute:
    - `price` = latest close (or latest intraday price during market hours)
-   - `change` and `changePct` vs the previous close
+   - `change` and `changePct` vs the previous close (`changePct` divides by the absolute previous value, so a negative spread keeps the right sign)
    - `history` = 1 year of `[date, close]` pairs (feeds the sparkline and the detail chart)
-3. **Stats:** `yf.Tickers(...).get_info(threads=2)` (a low thread count avoids Yahoo's rate limit). Keep only these fields if present: `marketCap`, `beta`, `trailingPE`, `fiftyTwoWeekHigh`, `fiftyTwoWeekLow`, `dayHigh`, `dayLow`, `volume`, `averageVolume`, `totalAssets` (ETFs), `longName`.
+   - **Gaps and stale data:** Yahoo's history sometimes skips a day (all crypto was missing Dec 13, 2026). The script checks the last two dates against the expected sessions: every day for crypto, the S&P 500's trading days for everything else. If a session is missing in between, `change` and `changePct` use Yahoo's `regularMarketPreviousClose` instead, or are left `null` if Yahoo has none. A ticker whose last close is older than expected gets `"stale": true`, and its card shows an "As of <date>" tag. FRED series aren't checked, because they normally lag by a day or more.
+3. **Stats:** `yf.Ticker(sym).info` for each Yahoo symbol, 2 at a time (a low thread count avoids Yahoo's rate limit). Keep only these fields if present: `marketCap`, `beta`, `trailingPE`, `fiftyTwoWeekHigh`, `fiftyTwoWeekLow`, `dayHigh`, `dayLow`, `volume`, `averageVolume`, `totalAssets` (ETFs), `longName`. Each failure is logged with its reason, followed by a count of symbols with no stats; without them the heatmap shows a message instead of tiles.
 4. **FRED series:** for each of the 7 FRED symbols (weekly `MORTGAGE30US`, `MORTGAGE15US`; daily `EFFR`, `DGS2`, `T10Y2Y`; monthly `HOUST`, `PERMIT`), download `https://fred.stlouisfed.org/graph/fredgraph.csv?id=<ID>`. Keep 1 year of values, the latest value, the change vs the prior observation (week, day or month), and the 52-week high and low.
-5. Write `data/market.json` (shape below). Values the script fails to get are written as `null`; it never crashes on one bad ticker.
-6. **Safety rule:** if most tickers fail (e.g. Yahoo is down), exit **without** overwriting the existing file, so the site keeps the last good data.
+5. Write `data/market.json` (shape below). It never crashes on one bad ticker: a ticker that fails keeps its entry from the previous file, marked `"stale": true`; with no previous entry, its values are `null`.
+6. **Safety rule:** if most tickers fail in this run (e.g. Yahoo is down), exit **without** overwriting the existing file, so the site keeps the last good data. Tickers kept from the previous file count as failures here.
 
 ### 5.1 API keys and secrets
 - Neither data source needs a key today: yfinance has none, and FRED's `fredgraph.csv` download is public.
@@ -160,7 +161,7 @@ Notes:
   "tickers": {
     "VNQ": {
       "name": "Vanguard Real Estate ETF", "type": "etf",
-      "price": 88.12, "change": 0.52, "changePct": 0.59,
+      "price": 88.12, "change": 0.52, "changePct": 0.59, "stale": false,
       "stats": { "fiftyTwoWeekHigh": 95.1, "fiftyTwoWeekLow": 78.3, "dayHigh": 88.4, "dayLow": 87.6, "volume": 3100000, "totalAssets": 6.4e10 },
       "history": [["2025-12-15", 84.10], ["...", 0]]
     }

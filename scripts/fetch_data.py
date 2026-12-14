@@ -109,7 +109,7 @@ def fetch_info(sym):
 
 
 def fetch_fred(series_id):
-    """Download a weekly FRED series (no API key needed) and keep 1 year."""
+    """Download a FRED series (daily, weekly or monthly; no API key needed) and keep 1 year."""
     try:
         with urllib.request.urlopen(FRED_URL.format(series_id), timeout=30) as resp:
             text = resp.read().decode("utf-8")
@@ -224,7 +224,7 @@ def main():
             "stats": stats,
             "history": entry.get("history", []),
         }
-        # Always include marketCap (or null) so a future heatmap can rely on it.
+        # Always include marketCap (or null); the heatmap sizes tiles by it.
         tickers[sym]["stats"].setdefault("marketCap", None)
 
     ok = len(tickers) - len(failed)
