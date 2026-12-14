@@ -4,7 +4,7 @@
 
 import { getTicker } from "../data.js";
 import { lineChart } from "../chart.js";
-import { formatPrice } from "../format.js";
+import { formatPrice, roundHalfAway } from "../format.js";
 
 // Shortest to longest. The fed funds rate is an overnight bank rate, not a
 // Treasury, so it isn't on the curve.
@@ -63,9 +63,12 @@ export function yieldCurve(el) {
 
 // One line on the shape: "10Y minus 3M: +64 bp. Long rates fell 2 bp over the month."
 function describe(today, before) {
-  const bp = (n) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(Math.round(n * 100))} bp`;
+  const bp = (n) => {
+    const r = roundHalfAway(n * 100);
+    return `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r)} bp`;
+  };
   const first = today[0], last = today.at(-1);
-  const slope = last[1] - first[1];
+  const slope = roundHalfAway((last[1] - first[1]) * 100) / 100; // as displayed, so "0 bp" reads "flat"
   const shape = slope > 0 ? "upward-sloping" : slope < 0 ? "inverted" : "flat";
   const lastBefore = before.at(-1)[1];
   const moved = lastBefore == null ? "" : ` The ${last[0]} yield moved ${bp(last[1] - lastBefore)} over the month.`;

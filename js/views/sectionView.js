@@ -2,7 +2,7 @@
 
 import { getTicker } from "../data.js";
 import { tickerCard } from "../components.js";
-import { isRate, formatPct, directionOf, esc } from "../format.js";
+import { isRate, formatPct, formatChange, directionOf, esc } from "../format.js";
 
 export function sectionView(el, section, { onOpen } = {}) {
   const tickers = section.tickers.map((symbol) => [symbol, getTicker(symbol)]);
@@ -42,8 +42,10 @@ const NOT_IN_BREADTH = new Set(["^VIX", "DX-Y.NYB"]);
 function counts(tickers) {
   const counted = tickers.filter(([symbol, t]) => !NOT_IN_BREADTH.has(symbol) && t?.frequency !== "monthly");
   const live = counted.map(([, t]) => t).filter((t) => t && t.change != null);
-  const up = live.filter((t) => t.change > 0).length;
-  const down = live.filter((t) => t.change < 0).length;
+  // Count by the card's own arrow, so "4 rising" matches what the cards show.
+  const dirs = live.map((t) => formatChange(t).dir);
+  const up = dirs.filter((d) => d === "up").length;
+  const down = dirs.filter((d) => d === "down").length;
   return { live, up, down, flat: counted.length - up - down };
 }
 

@@ -3,6 +3,7 @@
 // compares the cap rate with the live 10-yr Treasury yield.
 
 import { getTicker } from "../data.js";
+import { roundHalfAway } from "../format.js";
 
 const FIELDS = [
   { key: "price", label: "Purchase price", prefix: "$", def: "1,500,000", money: true, above0: true },
@@ -39,7 +40,7 @@ export function underwrite({ price, rent, vacancy, opex, down, rate, term }, tre
   const loanConstant = ok(payment, loan) && loan > 0 ? ((12 * payment) / loan) * 100 : null;
   const cashFlow = ok(noi, payment) ? noi - 12 * payment : null;
   const cashOnCash = ok(cashFlow, downAmount) && downAmount > 0 ? (cashFlow / downAmount) * 100 : null;
-  const spreadBp = ok(capRate, treasury) ? Math.round((capRate - treasury) * 100) : null;
+  const spreadBp = ok(capRate, treasury) ? roundHalfAway((capRate - treasury) * 100) : null;
   return { noi, capRate, downAmount, loan, payment, loanConstant, cashFlow, cashOnCash, spreadBp };
 }
 

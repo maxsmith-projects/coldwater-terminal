@@ -11,19 +11,33 @@ const fixed = (n, decimals) =>
 
 const signOf = (n) => (n > 0 ? "+" : n < 0 ? MINUS : "");
 
+// Rounds halves away from zero, so +0.5 bp and −0.5 bp both round outward
+// (JavaScript's Math.round(-0.5) gives 0 but Math.round(0.5) gives 1).
+// Arrows and signs come from this rounded value, so "▼ 0 bp" can't happen.
+export function roundHalfAway(n, decimals = 0) {
+  const f = 10 ** decimals;
+  return (Math.sign(n) * Math.round(Math.abs(n) * f)) / f;
+}
+
 const decimalsFor = (value, type) => (type === "crypto" && Math.abs(value) < 1 ? 4 : 2);
 
 export function formatPrice(value, type) {
   if (value == null) return "—";
   const neg = value < 0 ? MINUS : "";
-  if (type === "spread") return `${signOf(Math.round(value * 100))}${Math.abs(Math.round(value * 100))} bp`; // 0.14 → +14 bp
+  if (type === "spread") { // 0.14 → +14 bp
+    const bp = roundHalfAway(value * 100);
+    return `${signOf(bp)}${Math.abs(bp)} bp`;
+  }
   if (type === "housing") return `${neg}${fixed(value, 0)}K`; // thousands of units, annual rate
   if (isRate(type)) return `${neg}${fixed(value, 2)}%`;
   const body = fixed(value, decimalsFor(value, type));
   return type === "index" ? `${neg}${body}` : `${neg}$${body}`;
 }
 
-export const formatPct = (pct) => `${signOf(pct)}${fixed(pct, 2)}%`;
+export function formatPct(pct) {
+  const r = roundHalfAway(pct, 2); // so −0.004 shows "0.00%", not "−0.00%"
+  return `${signOf(r)}${fixed(r, 2)}%`;
+}
 
 export const directionOf = (n) => (n > 0 ? "up" : n < 0 ? "down" : "flat");
 
@@ -41,16 +55,20 @@ function periodLabel(t) {
 // Rates show basis points (+3 bp); everything else shows a percent.
 export function formatChange(t) {
   if (!t || t.change == null) return { dir: "flat", arrow: "", text: "—", sub: "" };
-  const dir = directionOf(t.change);
-  const arrow = dir === "up" ? "▲" : dir === "down" ? "▼" : "";
+  const arrowFor = (dir) => (dir === "up" ? "▲" : dir === "down" ? "▼" : "");
   if (isRate(t.type)) {
-    const bp = Math.round(t.change * 100);
-    return { dir, arrow, text: `${signOf(bp)}${Math.abs(bp)} bp`, sub: periodLabel(t) };
+    const bp = roundHalfAway(t.change * 100);
+    const dir = directionOf(bp);
+    return { dir, arrow: arrowFor(dir), text: `${signOf(bp)}${Math.abs(bp)} bp`, sub: periodLabel(t) };
   }
+  // The direction follows the headline percent as displayed (2 decimals), or
+  // the rounded price change when there is no percent.
+  const decimals = decimalsFor(t.price, t.type);
+  const rounded = roundHalfAway(t.change, decimals); // so a tiny move shows "0.00", not "−0.00"
+  const dir = directionOf(t.changePct == null ? rounded : roundHalfAway(t.changePct, 2));
+  const arrow = arrowFor(dir);
   const pctText = t.changePct == null ? "—" : formatPct(t.changePct);
   if (t.frequency !== "daily" && t.frequency) return { dir, arrow, text: pctText, sub: periodLabel(t) };
-  const decimals = decimalsFor(t.price, t.type);
-  const rounded = Number(t.change.toFixed(decimals)); // so a tiny move shows "0.00", not "−0.00"
   const sub = `${signOf(rounded)}${fixed(rounded, decimals)}`;
   return { dir, arrow, text: pctText, sub };
 }

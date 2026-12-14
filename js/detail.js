@@ -5,7 +5,7 @@
 import { getTicker } from "./data.js";
 import { lineChart } from "./chart.js";
 import { statGrid, sliceHistory, staleSince } from "./components.js";
-import { formatPrice, formatChange, formatPct, displaySymbol, directionOf, isRate, esc } from "./format.js";
+import { formatPrice, formatChange, formatPct, displaySymbol, directionOf, isRate, esc, roundHalfAway } from "./format.js";
 
 const RANGES = [
   { id: "1M", days: 30, words: "1 month" },
@@ -139,18 +139,21 @@ function drawChart() {
   const range = RANGES.find((r) => r.id === rangeId);
   const points = sliceHistory(t.history, range.days, 2);
   const first = points[0]?.[1], last = points[points.length - 1]?.[1];
-  const dir = directionOf(last - first);
 
   for (const btn of dialog.querySelectorAll("[data-range]")) {
     btn.setAttribute("aria-pressed", String(btn.dataset.range === rangeId));
   }
 
-  let moved;
+  // The color follows the move as displayed, after rounding.
+  let moved, dir;
   if (isRate(t.type)) {
-    const bp = Math.round((last - first) * 100);
+    const bp = roundHalfAway((last - first) * 100);
+    dir = directionOf(bp);
     moved = `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${Math.abs(bp)} bp`;
   } else {
-    moved = formatPct(((last - first) / first) * 100);
+    const pct = ((last - first) / first) * 100;
+    dir = directionOf(roundHalfAway(pct, 2));
+    moved = formatPct(pct);
   }
   dialog.querySelector(".range-change").innerHTML =
     `<span class="chg ${dir}">${moved}</span> over ${range.words}`;

@@ -2,7 +2,7 @@
 // on the dashboard. Shown under the cards on the Overall Market tab.
 
 import { getMarket } from "../data.js";
-import { formatPrice, formatPct, displaySymbol, directionOf, isRate, esc } from "../format.js";
+import { formatPrice, formatPct, displaySymbol, directionOf, isRate, esc, roundHalfAway } from "../format.js";
 
 // Left out: rates (they move in basis points, so a % change means little),
 // weekly and monthly data (not a daily move), and the VIX (a volatility
@@ -46,7 +46,7 @@ export function topMovers(el, { onOpen } = {}) {
 function column(title, rows) {
   const body = rows.length
     ? rows.map(([symbol, t]) => {
-        const dir = directionOf(t.changePct);
+        const dir = directionOf(roundHalfAway(t.changePct, 2)); // as displayed
         return `<li><button type="button" class="mover" data-symbol="${esc(symbol)}"
             aria-label="${esc(t.name)} (${esc(displaySymbol(symbol))}), ${formatPrice(t.price, t.type)}, ${dir} ${formatPct(t.changePct)}">
           <span class="mover-names">
@@ -54,7 +54,7 @@ function column(title, rows) {
             <span class="mover-symbol">${esc(displaySymbol(symbol))}</span>
           </span>
           <span class="mover-price">${formatPrice(t.price, t.type)}</span>
-          <span class="mover-pct ${dir}">${dir === "up" ? "▲" : "▼"} ${formatPct(t.changePct)}</span>
+          <span class="mover-pct ${dir}">${dir === "up" ? "▲" : dir === "down" ? "▼" : ""} ${formatPct(t.changePct)}</span>
         </button></li>`;
       }).join("")
     : `<li class="mover-none">None today</li>`;
