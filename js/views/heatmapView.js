@@ -82,6 +82,15 @@ export function heatmapView(el, { onOpen } = {}) {
     </div>
     <div class="breadth" aria-hidden="true"><span class="flat" style="flex-grow:1"></span></div>`;
 
+  // No ticker has a size (the market-cap download failed): say so instead of a blank page.
+  if (!groups.length) {
+    const empty = document.createElement("section");
+    empty.className = "panel";
+    empty.innerHTML = `<p class="panel-note">Market caps and fund sizes didn't load in the latest update, so the heatmap can't be drawn. Prices on the other tabs are unaffected; this should fix itself at the next hourly refresh.</p>`;
+    el.append(head, empty);
+    return;
+  }
+
   const grid = document.createElement("div");
   grid.className = "heat-grid";
   for (const g of groups) {

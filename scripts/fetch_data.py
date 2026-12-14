@@ -100,7 +100,8 @@ def fetch_info(sym):
     Yahoo's previous close, used when the daily history skips a session."""
     try:
         info = yf.Ticker(sym).info or {}
-    except Exception:
+    except Exception as exc:
+        print(f"  Stats for {sym} failed: {exc}")
         return sym, {}, None, None
     stats = {k: info[k] for k in STAT_FIELDS if info.get(k) is not None}
     return sym, stats, info.get("longName"), info.get("regularMarketPreviousClose")
@@ -157,6 +158,11 @@ def main():
     print("Downloading stats (2 at a time to stay under Yahoo's rate limit)...")
     with ThreadPoolExecutor(max_workers=2) as pool:
         infos = {sym: rest for sym, *rest in pool.map(fetch_info, yahoo_syms)}
+    # Without stats the heatmap has no sizes and the detail panels lose their
+    # numbers, so say so (Yahoo rate-limits these calls more than prices).
+    no_stats = [s for s, (stats, *_) in infos.items() if not stats]
+    if no_stats:
+        print(f"  No stats for {len(no_stats)}/{len(yahoo_syms)} symbols: {', '.join(no_stats)}")
 
     print(f"Downloading {len(fred_syms)} series from FRED...")
     for sym in fred_syms:
