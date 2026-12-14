@@ -130,8 +130,17 @@ def fetch_fred(series_id):
     return entry
 
 
+def load_previous():
+    """The tickers from the last file written, to fall back on when one fails."""
+    try:
+        return json.loads(OUTPUT_PATH.read_text())["tickers"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 def main():
     config = json.loads(CONFIG_PATH.read_text())
+    previous = load_previous()
 
     # Collect each ticker once (NVDA appears in two sections).
     meta = {}
@@ -156,17 +165,27 @@ def main():
     # The S&P 500's dates are the trading sessions other Yahoo tickers should have.
     sessions = [date.fromisoformat(d) for d, _ in (prices.get("^GSPC") or {}).get("history", [])]
     today = datetime.now(timezone.utc).date()
-    gaps, stale_syms = [], []
+    gaps, stale_syms, reused = [], [], []
+    failed = [s for s in meta if not prices.get(s)]  # before any fallback
 
     tickers = {}
     for sym, t in meta.items():
         entry = prices.get(sym) or {}
         stats, long_name, prev_close = infos.get(sym, ({}, None, None))
         stale = False
+        old = previous.get(sym, {})
+        if not entry and old.get("price") is not None:
+            # Nothing came back this run: keep the last good data, marked stale,
+            # rather than blanking the card until the next run.
+            entry = {k: old.get(k) for k in ("price", "change", "changePct", "history")}
+            stats = stats or old.get("stats", {})
+            long_name = long_name or old.get("longName")
+            stale = True
+            reused.append(sym)
         # Yahoo's history sometimes skips a day (crypto was missing Dec 13), which
         # would make the "daily" change span two sessions. Use Yahoo's own previous
         # close instead, or leave the change blank if it has none.
-        if entry and t.get("source") != "fred":
+        elif entry and t.get("source") != "fred":
             gap, stale = check_dates(entry, t["type"] == "crypto", sessions, today)
             if gap:
                 gaps.append(sym)
@@ -201,11 +220,12 @@ def main():
         # Always include marketCap (or null) so a future heatmap can rely on it.
         tickers[sym]["stats"].setdefault("marketCap", None)
 
-    failed = [s for s, t in tickers.items() if t["price"] is None]
     ok = len(tickers) - len(failed)
     print(f"Got prices for {ok}/{len(tickers)} tickers.")
     if failed:
         print(f"  Missing: {', '.join(failed)}")
+    if reused:
+        print(f"  Kept the last good data (marked stale) for: {', '.join(reused)}")
     if gaps:
         print(f"  History skips a session before the last close (change uses Yahoo's previous close): {', '.join(gaps)}")
     if stale_syms:
