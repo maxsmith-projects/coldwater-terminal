@@ -33,10 +33,11 @@ def round_price(value):
 
 
 def change_fields(last, prev):
-    """The move from prev to last, in price units and percent."""
+    """The move from prev to last, in price units and percent. Dividing by
+    abs(prev) keeps the sign right when prev is negative (T10Y2Y can be)."""
     return {
         "change": round_price(last - prev),
-        "changePct": round((last - prev) / prev * 100, 2) if prev else None,
+        "changePct": round((last - prev) / abs(prev) * 100, 2) if prev else None,
     }
 
 
