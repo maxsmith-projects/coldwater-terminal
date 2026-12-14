@@ -1,5 +1,6 @@
 // Reusable building blocks: the ticker card and its sparkline.
 
+import { getTicker } from "./data.js";
 import { formatPrice, formatChange, formatBig, displaySymbol, directionOf, esc } from "./format.js";
 
 // The [date, close] pairs from the last `days` calendar days. Weekly series
@@ -19,6 +20,16 @@ export const recentValues = (history) => sliceHistory(history, 30).map(([, close
 export function staleSince(t) {
   const iso = t?.stale && !t.live ? t.history?.at(-1)?.[0] : null;
   return iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
+}
+
+// "Sun" for a ticker whose last price is newer than the stock market's last
+// session (the S&P 500's latest date), e.g. futures and the dollar index on a
+// Sunday evening; else null. Crypto trades every day, so it's left out.
+export function newerThanClose(t) {
+  const iso = t?.history?.at(-1)?.[0];
+  const close = getTicker("^GSPC")?.history?.at(-1)?.[0];
+  if (!iso || !close || iso <= close || t.type === "crypto") return null;
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
 }
 
 // A hand-drawn SVG line chart. The dashed line marks where the period started.
@@ -65,12 +76,17 @@ export function tickerCard(symbol, t, { index = 0, onOpen } = {}) {
   const values = hasData ? recentValues(t.history) : [];
   const trend = values.length > 1 ? directionOf(values[values.length - 1] - values[0]) : "flat";
   const since = hasData ? staleSince(t) : null;
+  const newer = hasData && !since ? newerThanClose(t) : null;
 
   card.dataset.symbol = symbol;
+  card.classList.toggle("is-live", !!t?.live);
   card.innerHTML = `
     <span class="card-top">
       <span class="card-title">${esc(name)}</span>
       ${since ? `<span class="tag tag-stale" title="No new data since ${since}">As of ${since}</span>`
+        : newer ? `<span class="tag" title="Last price is from ${newer}, after the stock market's last close">As of ${newer}</span>`
+        // Shown by CSS only while crypto streams, on a coin that isn't on the feed (Monero).
+        : t?.type === "crypto" ? `<span class="tag tag-hourly" title="Not on the live feed; updates hourly">Hourly</span>`
         : t?.frequency === "weekly" || t?.frequency === "monthly" ? `<span class="tag">${t.frequency === "weekly" ? "Weekly" : "Monthly"}</span>` : ""}
     </span>
     <span class="card-symbol">${esc(shortSymbol)}</span>
@@ -92,6 +108,7 @@ export function updateCard(card, t) {
   el.className = `card-change chg ${change.dir}`;
   el.innerHTML = changeInner(true, change);
   if (t.live) card.querySelector(".tag-stale")?.remove(); // a live price is current again
+  card.classList.toggle("is-live", !!t.live);
   card.setAttribute("aria-label", cardLabel(card.dataset.symbol, t, change, true));
 }
 
@@ -102,7 +119,7 @@ const changeInner = (hasData, change) => `
 function cardLabel(symbol, t, change, hasData) {
   const name = t?.name ?? symbol;
   const shortSymbol = displaySymbol(symbol);
-  const since = staleSince(t);
+  const since = staleSince(t) ?? newerThanClose(t);
   return hasData
     ? `${name} (${shortSymbol}), ${formatPrice(t.price, t.type)}, ${change.dir === "flat" ? "unchanged" : change.dir} ${change.text}${since ? `, data as of ${since}` : ""}`
     : `${name} (${shortSymbol}), no data`;

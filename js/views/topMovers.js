@@ -4,7 +4,7 @@
 import { getMarket } from "../data.js";
 import { formatPrice, formatPct, displaySymbol, directionOf, isRate, esc, roundHalfAway } from "../format.js";
 
-// Left out: rates (they move in basis points, so a % change means little),
+// Left out: stale tickers (their data stopped updating), rates (they move in basis points, so a % change means little),
 // weekly and monthly data (not a daily move), and the VIX (a volatility
 // gauge that swings ±10% on ordinary days and would top the list every time).
 const EXCLUDE = new Set(["^VIX"]);
@@ -13,7 +13,7 @@ function movers() {
   const { tickers } = getMarket();
   return Object.entries(tickers) // each symbol once, even if it's in two sections
     .filter(([symbol, t]) =>
-      !EXCLUDE.has(symbol) && !isRate(t.type) && t.frequency === "daily" && t.changePct != null && t.price != null);
+      !EXCLUDE.has(symbol) && !(t.stale && !t.live) && !isRate(t.type) && t.frequency === "daily" && t.changePct != null && t.price != null);
 }
 
 export function topMovers(el, { onOpen } = {}) {

@@ -97,7 +97,22 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   animation: pulse 2s ease-in-out infinite;
 }
 @keyframes pulse { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .live-badge::before { animation: none; } }
+.live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--up);
+  animation: pulse 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .live-badge::before, .live-dot { animation: none; } }
+/* Live markers show only while crypto streams (main.js sets "live-on" on <html>).
+   "Hourly" marks a coin that isn't on the feed. */
+:root:not(.live-on) .live-only,
+:root:not(.live-on) .tag-hourly,
+.card.is-live .tag-hourly { display: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: 0.6; }
 .dot.is-live { background: var(--up); opacity: 1; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18); }
 
@@ -184,6 +199,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   flex-wrap: wrap;
   margin-bottom: 16px;
 }
+.section-title { display: flex; align-items: center; gap: 12px; }
 .section-head h1 {
   font-size: 32px;
   line-height: 1.15;

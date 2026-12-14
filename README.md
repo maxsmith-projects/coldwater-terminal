@@ -41,7 +41,7 @@ flowchart LR
 2. The script reads one config file listing every section and ticker, downloads a year of prices and the key stats, and writes them to a single JSON file.
 3. If the new file changed, the job commits it, and **GitHub Pages** republishes the site automatically.
 4. The website is plain HTML, CSS and JavaScript. It loads that one JSON file and draws everything in the browser.
-5. **Crypto streams live.** The browser also connects to Coinbase's free public WebSocket feed (no API key) and updates crypto prices and 24-hour changes in real time on the Crypto tab, the market strip and the detail panel, with a small "Live" badge in the header. It reconnects by itself if the link drops, pauses while the browser tab is hidden, and goes back to the hourly prices if the stream keeps failing. Monero isn't listed on Coinbase, so it stays on hourly data.
+5. **Crypto streams live.** The browser also connects to Coinbase's free public WebSocket feed (no API key) and updates crypto prices and 24-hour changes in real time on the Crypto tab, the market strip and the detail panel, with a green live dot on the Crypto tab and next to Bitcoin, and a "Live" pill by the Crypto title, all shown only while the stream is connected. It reconnects by itself if the link drops, pauses while the browser tab is hidden, and goes back to the hourly prices if the stream keeps failing. Monero isn't listed on Coinbase, so it stays on hourly data.
 
 ## Key decisions
 

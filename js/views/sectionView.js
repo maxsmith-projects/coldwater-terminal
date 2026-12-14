@@ -6,12 +6,16 @@ import { isRate, formatPct, formatChange, directionOf, esc } from "../format.js"
 
 export function sectionView(el, section, { onOpen } = {}) {
   const tickers = section.tickers.map((symbol) => [symbol, getTicker(symbol)]);
+  const hasCrypto = tickers.some(([, t]) => t?.type === "crypto");
 
   const head = document.createElement("header");
   head.className = "section-head";
   head.innerHTML = `
     <div class="section-title-row">
-      <h1>${esc(section.label)}</h1>
+      <div class="section-title">
+        <h1>${esc(section.label)}</h1>
+        ${hasCrypto ? `<span class="live-badge live-only" title="Prices stream live from Coinbase. Coins Coinbase doesn't list update hourly.">Live</span>` : ""}
+      </div>
       ${breadthSummary(tickers)}
     </div>
     ${breadthBar(tickers)}`;

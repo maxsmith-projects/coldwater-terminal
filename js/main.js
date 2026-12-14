@@ -21,6 +21,9 @@ const STRIP = [
   ["MORTGAGE30US", "30Y Mortgage"],
 ];
 
+// A small green dot, shown only while crypto prices stream (see "live-on" in setup()).
+const LIVE_DOT = `<span class="live-dot live-only" title="Streaming live from Coinbase" aria-hidden="true"></span>`;
+
 const $ = (id) => document.getElementById(id);
 let views = [];
 let currentId = null;
@@ -99,7 +102,17 @@ function setup() {
   document.fonts?.ready.then(() => { moveIndicator(); scrollTabIntoView(false); updateTabFade(); });
   route(false);
   updateTabFade();
-  startLive({ onPrices: repaintLive, onStatus: (on) => { $("live").hidden = !on; } });
+  // While crypto prices stream, the page root gets "live-on"; CSS then shows the
+  // live dots (Crypto tab, Bitcoin in the strip), the Crypto "Live" pill and the
+  // "Hourly" tag on coins not on the feed. The Crypto tab gets wider, so re-measure.
+  startLive({
+    onPrices: repaintLive,
+    onStatus: (on) => {
+      document.documentElement.classList.toggle("live-on", on);
+      moveIndicator();
+      updateTabFade();
+    },
+  });
 }
 
 // Live crypto prices arrived for these symbols: update them in place on the
@@ -125,7 +138,7 @@ function renderStrip() {
     const t = getTicker(symbol);
     const c = formatChange(t);
     return `<li class="strip-item">
-      <span class="strip-label">${esc(label)}</span>
+      <span class="strip-label">${esc(label)}${symbol === "BTC-USD" ? LIVE_DOT : ""}</span>
       <span class="strip-price">${formatPrice(t?.price, t?.type)}</span>
       <span class="chg ${c.dir}">${c.text}</span>
     </li>`;
@@ -155,7 +168,7 @@ function renderStatus() {
     return;
   }
   const close = lastClose();
-  status.title = `Stocks, funds and rates as of ${close.long}. Crypto trades around the clock: it streams live from Coinbase while the Live badge shows, and otherwise updates with each refresh. Data updated ${exact} ET.`;
+  status.title = `Stocks, funds and rates as of ${close.long}. Crypto trades around the clock: it streams live from Coinbase while the green live dot shows on the Crypto tab, and otherwise updates with each refresh. Data updated ${exact} ET.`;
   status.innerHTML = `<span class="status-long">Markets closed · prices as of ${close.short}</span>
     <span class="status-short">Closed · ${close.short}</span>
     <span class="dot" role="img" aria-label="Markets closed"></span>`;
@@ -187,7 +200,7 @@ function isMarketOpen(now) {
 
 function renderTabs() {
   $("tabs").innerHTML =
-    views.map((v) => `<a class="tab" href="#${v.id}" data-id="${v.id}">${esc(v.label)}</a>`).join("") +
+    views.map((v) => `<a class="tab" href="#${v.id}" data-id="${v.id}">${esc(v.label)}${v.id === "crypto" ? LIVE_DOT : ""}</a>`).join("") +
     `<span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>`;
 }
 

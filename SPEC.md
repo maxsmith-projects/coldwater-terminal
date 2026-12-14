@@ -214,6 +214,7 @@ Expected size: about 200–300 KB, which is fine for one load.
   - **index:** no `$`, 2 decimals
   - **stock / etf / future:** `$` and 2 decimals
 - Mortgage cards say "weekly" and show the change vs the prior week.
+- **Newer than the stock close:** a card whose last price is dated after the S&P 500's last trading date (futures and the dollar index trade Sunday evening) shows an "As of Sun" tag (the weekday of its price), so it doesn't contradict the header's "prices as of Fri close". Crypto is left out: it trades every day and has its own live/hourly markers.
 
 ### Detail panel (opens when a card is clicked)
 - **Desktop:** slides in from the right (about 420px wide) with a dimmed backdrop. **Mobile:** full-screen. It closes with ✕, Esc or a click on the backdrop.
@@ -385,12 +386,12 @@ These were documented so the first build left room for them. The heatmap, yield 
 - A one-line summary gives the slope (30Y minus 3M, in bp) and how much the long end moved over the month. File: `js/views/yieldCurve.js`. It uses `lineChart()`, which now also accepts non-date x labels and a dashed series.
 
 ### Top movers (built)
-- Under the Overall Market cards: the 3 biggest daily % gainers and losers across every ticker (each counted once). Rates (they move in bp), weekly and monthly data, and the VIX (it swings ±10% on ordinary days) are left out. Clicking a row opens the detail panel. File: `js/views/topMovers.js`.
+- Under the Overall Market cards: the 3 biggest daily % gainers and losers across every ticker (each counted once). Stale tickers (their data stopped updating), rates (they move in bp), weekly and monthly data, and the VIX (it swings ±10% on ordinary days) are left out. Clicking a row opens the detail panel. File: `js/views/topMovers.js`.
 
 ### Live crypto prices (built)
 - The browser connects to Coinbase's public WebSocket feed (`wss://ws-feed.exchange.coinbase.com`, `ticker` channel, no API key) and subscribes to every `crypto` ticker. Coinbase product ids match the Yahoo symbols (`BTC-USD`), so no mapping is needed. A coin Coinbase doesn't list (Monero, `XMR-USD`) gets a harmless "not a valid product" error, the rest still stream, and it keeps its hourly data.
 - Each message updates the ticker's price and its change vs `open_24h` (the price 24 hours earlier, the usual crypto "24h change"). The detail panel's source line says so. Updates are batched into at most one repaint a second, done in place: crypto cards, the Crypto tab's breadth summary, the market strip's Bitcoin and the open detail panel. The chart, sparkline and stats keep the hourly data. The heatmap and top movers pick up the new prices the next time they are drawn.
-- A green "Live" badge in the header shows only while prices are arriving.
+- **Live markers**, shown only while prices are arriving: a small green dot on the Crypto tab label and next to Bitcoin in the market strip, and a green "Live" pill next to the Crypto section title. A coin not on the feed (Monero) gets an "Hourly" tag on its card meanwhile. There is no badge in the global header, because only crypto is live. `main.js` sets a `live-on` class on `<html>` and CSS shows or hides all of these.
 - **Reconnect:** a dropped link retries after 1s, 2s, 4s… up to 60s. A link silent for 90s is treated as dropped. **Fallback:** after 3 failed tries in a row, the hourly prices are put back until the stream returns. **Paused** while the browser tab is hidden (Page Visibility API); it reconnects when the tab is shown again.
 - File: `js/live.js`, plus `updateCard()` in `components.js`, `updateSectionHead()` in `sectionView.js` and `refreshDetail()` in `detail.js`.
 
