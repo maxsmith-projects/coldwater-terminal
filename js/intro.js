@@ -1,6 +1,7 @@
-// The opening intro: about 4 seconds of Canvas 2D, played each time the site is
-// opened. Streams of water become the S&P 500 line, the line becomes candles, and
-// the candles break apart into the site's name. The dashboard loads underneath.
+// The opening intro: about 6.5 seconds of Canvas 2D, played each time the site is
+// opened. Fine streams of water settle into the S&P 500 line, the line becomes
+// candles, and the candles dissolve into the site's name, which then cross-fades
+// into the dashboard. The dashboard loads underneath the whole time.
 //
 // - index.html decides whether it plays (not on a refresh or back/forward), and
 //   sets "intro-on" on <html>.
@@ -11,21 +12,34 @@
 import { loadMarket, getMarket } from "./data.js";
 import { displaySymbol, formatPct, directionOf } from "./format.js";
 
-// When each beat starts, in seconds.
-const LINE = 0.8, CANDLES = 1.6, DEPTH = 2.0, FREEZE = 2.6, ENTER = 3.4, END = 4.0;
+// When each beat starts, in seconds. The name is sharp from READY until EXIT.
+const LINE = 1.1, CANDLES = 2.1, DEPTH = 2.5, TITLE = 3.5, READY = 4.3, EXIT = 5.85, END = 6.6;
+const CANDLE_WAVE = 0.95; // how long the change from line to candles takes to cross the chart
 
 const BG = "#0B0E14", TEXT = "#E6E9EF", MUTED = "#8A93A6", GRID = "#1F2633"; // the site's colors
-const UP = [34, 197, 94], DOWN = [239, 68, 68], DEEP = [79, 140, 255];
-const ICE = [92, 214, 255], FROST = [214, 245, 255];                         // intro only
-const MONO = `ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace`;
+const UP = [34, 197, 94], DOWN = [239, 68, 68];
+const ICE = [132, 200, 222], DEEP = [84, 122, 178], FROST = [232, 242, 247];  // intro only: muted, icy
+const SYSTEM_FONT = `system-ui, -apple-system, "Segoe UI", sans-serif`;
 
 const rgba = ([r, g, b], a = 1) => `rgba(${r},${g},${b},${a})`;
 const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 const lerp = (a, b, k) => a + (b - a) * k;
 const ramp = (t, from, to) => Math.min(1, Math.max(0, (t - from) / (to - from))); // 0 → 1 between two times
-const easeOut = (k) => 1 - (1 - k) ** 3;
-const easeInOut = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2);
-const easeBack = (k) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2; // overshoots a little, then settles
+
+// Easing: nothing moves at a constant speed.
+const smooth = (k) => k * k * (3 - 2 * k);                  // gentle start and end
+const easeOut = (k) => 1 - (1 - k) ** 3;                    // cubic: fast, then settles
+const expoOut = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k));   // faster, with a longer settle
+const glide = (k) => easeOut(smooth(k));                    // gentle start, long soft landing
+// The reverse of glide: at what point in time (0 to 1) has it covered this much?
+function whenGlide(amount) {
+  let low = 0, high = 1;
+  for (let i = 0; i < 20; i++) {
+    const middle = (low + high) / 2;
+    if (glide(middle) < amount) low = middle; else high = middle;
+  }
+  return high;
+}
 
 // Repeatable random numbers, so the intro looks the same every time.
 let seed = 7;
@@ -53,6 +67,12 @@ function play() {
   let config = null;
   fetch("config/sections.json").then((r) => r.json()).then((c) => { config = readConfig(c); }).catch(() => {});
 
+  // All text waits for the site's font. If Inter isn't ready shortly before the
+  // name forms, draw() settles on the system font for good, so it never swaps.
+  let font = null;
+  document.fonts?.load("500 64px Inter", "COLDWATER TERMINAL")
+    .then((faces) => { if (faces.length) font ??= `Inter, ${SYSTEM_FONT}`; }).catch(() => {});
+
   const overlay = document.createElement("div");
   overlay.className = "intro";
   overlay.setAttribute("aria-hidden", "true");
@@ -68,20 +88,20 @@ function play() {
   canvas.height = Math.round(H * dpr);
   const ctx = canvas.getContext("2d");
   const crisp = (v) => Math.round(v * dpr) / dpr; // snap to a whole screen pixel
+  const hair = 1 / dpr;                           // the thinnest line the screen can show
 
-  const chartW = Math.min(W - (small ? 40 : 128), 1180);
+  const chartW = Math.min(W - (small ? 40 : 128), 1120);
   const box = {
     left: (W - chartW) / 2, right: (W + chartW) / 2, width: chartW,
     plotWidth: chartW - (small ? 40 : 0), // phones keep space on the right for the price labels
-    top: H * (small ? 0.24 : 0.19), bottom: H * (small ? 0.5 : 0.54),
-    depthTop: H * (small ? 0.6 : 0.65), depthBottom: H * (small ? 0.78 : 0.86),
+    top: H * (small ? 0.25 : 0.2), bottom: H * (small ? 0.5 : 0.55),
+    depthTop: H * (small ? 0.62 : 0.69), depthBottom: H * (small ? 0.76 : 0.84),
   };
-  const name = nameLayout(W, H, small);
 
-  const streams = makeStreams(small ? 200 : medium ? 320 : 480, W, H, small);
-  const labels = makeLabels(small ? 9 : medium ? 14 : 18, W, H);
-  const dots = sampleName(name, small ? 650 : medium ? 1000 : 1500);
-  const glow = [2, 4, 8, 16].map((shrink) => {
+  const streams = makeStreams(small ? 72 : medium ? 120 : 174, W, H, box);
+  const labels = makeLabels(small ? 6 : medium ? 9 : 12, W, H);
+  // Highlights are drawn again here, small, and blurred to make the glow.
+  const light = [4, 8, 16].map((shrink) => {
     const c = document.createElement("canvas");
     c.width = Math.ceil(W / shrink);
     c.height = Math.ceil(H / shrink);
@@ -90,8 +110,8 @@ function play() {
 
   // ---------- The loop ----------
   let t = 0, last = null, frameId = 0, startedAt = 0, skipped = false;
-  let chart = null, chartAt = 0;
-  let glowLevel = 1, quality = 2; // 2 = everything, 1 = no glow, 0 = no glow and half the particles
+  let chart = null, chartAt = 0, title = null, pieces = null, readouts = null;
+  let glowLevel = 1, quality = 2; // 2 = everything, 1 = no glow or live blur, 0 = also half the particles
   const frameTimes = [];
   const events = new AbortController();
 
@@ -101,7 +121,7 @@ function play() {
     const ms = now - last;
     last = now;
     t += Math.min(ms, 50) / 1000; // after a hiccup, carry on smoothly instead of jumping
-    if (t >= END || now - startedAt > 7000) return remove();
+    if (t >= END || now - startedAt > 10500) return remove();
     try {
       watchSpeed(ms);
       draw();
@@ -134,363 +154,368 @@ function play() {
     if (skipped) return;
     skipped = true;
     overlay.classList.add("is-skipped");
-    setTimeout(remove, 220);
+    setTimeout(remove, 260);
   }
 
   const listen = { signal: events.signal };
   overlay.addEventListener("pointerdown", skip, listen);
   window.addEventListener("keydown", skip, { ...listen, capture: true });
   window.addEventListener("resize", () => { if (window.innerWidth !== W) skip(); }, listen); // e.g. phone rotated
+  window.addEventListener("pagehide", remove, listen); // or the back button could bring back a half-played intro
   frameId = requestAnimationFrame(frame);
 
   // ---------- Drawing ----------
   function draw() {
-    // Use the real S&P 500 as soon as it's here. At 0.8s, stop waiting.
+    // Use the real S&P 500 as soon as it's here. When the line has to start, stop waiting.
     if (!chart) {
       const sp = getMarket()?.tickers["^GSPC"];
       const real = sp?.history?.length > 60;
       if (real || t >= LINE) {
         chart = makeChart(real ? sp : null, small ? 26 : 50, box);
         chartAt = t;
-        aimDots(dots, chart, box);
       }
     }
+    if (!font && t >= TITLE - 0.3) font = SYSTEM_FONT;
+    if (font && !title) title = makeTitle(W, H, dpr, small, font);
+    if (title && chart && !pieces) pieces = makePieces(title, chart, box, small ? 300 : medium ? 480 : 720);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
+    light[0].setTransform(0.25, 0, 0, 0.25, 0, 0);
+    light[0].clearRect(0, 0, W, H);
 
-    if (t < CANDLES + 0.3) drawStreams();
-    if (t < LINE + 0.35) drawLabels();
-    if (chart && t >= LINE) {
-      if (t < FREEZE + 0.4) { drawScale(); drawLine(); drawCandles(); }
-      if (t >= DEPTH && t < FREEZE + 0.6) drawDepth();
+    if (t < CANDLES + 0.1) drawStreams();
+    if (font && t < LINE + 0.5) drawLabels();
+    if (chart && t >= LINE && t < TITLE + 0.5) {
+      drawScale();
+      if (t < CANDLES + 0.7) drawLine();
+      if (t >= CANDLES) drawCandles();
+      if (t >= DEPTH) drawDepth();
+      if (glowLevel > 0) drawGlow();
     }
-    if (t >= FREEZE) { drawDots(); drawName(); drawReadouts(); }
-    if (glowLevel > 0) drawGlow();
+    if (t >= TITLE) { drawPieces(); drawTitle(); drawReadouts(); }
 
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = "destination-over"; // the background goes in last, behind everything
     ctx.globalAlpha = 1;
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, W, H);
-    if (t >= ENTER) drawEnter();
+    if (t >= EXIT) crossFade();
   }
 
-  // 1. Water: each stream follows its current's curve, with a tail that fades out behind it.
+  // 1. Water: hairlines that follow their current's curve and taper at both ends.
   function drawStreams() {
-    const SEGMENTS = 20;
-    const aim = chart ? easeInOut(ramp(t, chartAt, chartAt + 0.2)) : 0;
-    const step = quality === 0 ? 2 : 1;
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = ramp(t, 0, 0.25);
-    ctx.lineCap = "butt"; // round ends would overlap and show as beads
-    const paths = [];
-    for (let i = 0; i < streams.length; i += step) {
+    const SEGMENTS = 30;
+    const aim = chart ? smooth(ramp(t, chartAt, chartAt + 0.5)) : 0;
+    const paths = [[], [], []]; // one list per style below
+    for (let i = 0; i < streams.length; i += quality === 0 ? 2 : 1) {
       const s = streams[i];
-      const endsAt = LINE + 0.76 * s.along + s.late;
-      const u = (t - s.start) / (endsAt - s.start);
-      const tail = s.tail / (endsAt - s.start);
-      if (u <= 0 || u - tail >= 1) continue;
+      const front = travel(ramp(t, s.start, s.end)), back = travel(ramp(t, s.start + s.lag, s.end + s.lag));
+      if (front === 0 || back === 1) continue;
       const targetX = box.left + box.plotWidth * s.along;
       const targetY = lerp((box.top + box.bottom) / 2, chart ? chart.yAt(s.along) : 0, aim);
       const points = [];
       for (let j = 0; j <= SEGMENTS; j++) {
-        points.push(streamPoint(s, Math.min(1, Math.max(0, u - (tail * j) / SEGMENTS)), targetX, targetY, t));
+        points.push(streamPoint(s, lerp(front, back, j / SEGMENTS), targetX, targetY, t));
       }
-      paths.push({ s, points });
+      paths[s.style].push(points);
     }
-    for (const deep of [true, false]) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = smooth(ramp(t, 0, 0.55)) * (1 - smooth(ramp(t, CANDLES - 0.5, CANDLES + 0.1)));
+    ctx.lineCap = "butt"; // round ends would overlap and show as beads
+    ctx.lineWidth = hair * (dpr > 1 ? 1.3 : 1);
+    [[mix(ICE, FROST, 0.6), 1], [ICE, 0.72], [DEEP, 0.85]].forEach(([color, alpha], style) => {
       for (let j = 0; j < SEGMENTS; j++) {
         ctx.beginPath();
-        for (const { s, points } of paths) {
-          if (s.deep !== deep) continue;
+        for (const points of paths[style]) {
           ctx.moveTo(points[j][0], points[j][1]);
           ctx.lineTo(points[j + 1][0], points[j + 1][1]);
         }
-        const strength = (1 - j / SEGMENTS) ** 1.4; // bright and slightly wider at the front
-        ctx.lineWidth = (deep ? 0.6 : 0.8) + 0.6 * strength;
-        ctx.strokeStyle = rgba(deep ? DEEP : mix(ICE, FROST, strength * 0.6), (deep ? 0.5 : 0.7) * strength);
+        ctx.strokeStyle = rgba(color, alpha * Math.min(1, (j + 1) / 5) * (1 - j / SEGMENTS) ** 1.1);
         ctx.stroke();
       }
-    }
+    });
+  }
+
+  function annotate(alpha, align = "left", baseline = "middle") {
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = alpha;
+    ctx.font = `400 ${small ? 10 : 11}px ${font}`;
+    ctx.textAlign = align;
+    ctx.textBaseline = baseline;
+    ctx.fillStyle = MUTED;
   }
 
   function drawLabels() {
-    ctx.globalCompositeOperation = "source-over";
-    ctx.font = `500 ${small ? 10 : 11}px ${MONO}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
     for (const l of labels) {
       const text = l.word ?? config?.labels[l.pick % config.labels.length];
       if (!text) continue;
-      ctx.globalAlpha = 0.85 * ramp(t, l.start, l.start + 0.18) * (1 - ramp(t, LINE - 0.05, LINE + 0.3));
-      ctx.fillStyle = l.word ? rgba(ICE) : MUTED;
-      ctx.fillText(text, l.x + l.drift * t, l.y);
+      annotate(0.5 * smooth(ramp(t, l.start, l.start + 0.5)) * (1 - smooth(ramp(t, LINE - 0.1, LINE + 0.45))));
+      ctx.fillText(text, l.x + l.drift * easeOut(ramp(t, 0, LINE + 0.5)), l.y);
     }
   }
 
   // The chart's own labels and price levels (only for real data).
   function drawScale() {
     if (!chart.real) return;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = ramp(t, LINE, LINE + 0.4) * (1 - ramp(t, FREEZE, FREEZE + 0.15));
-    ctx.font = `500 ${small ? 10 : 11}px ${MONO}`;
-    ctx.strokeStyle = GRID;
-    ctx.lineWidth = 1 / dpr;
-    ctx.fillStyle = MUTED;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
+    const alpha = smooth(ramp(t, LINE, LINE + 0.7)) * (1 - smooth(ramp(t, TITLE, TITLE + 0.3)));
     const plotRight = box.left + box.plotWidth;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.strokeStyle = GRID;
+    ctx.lineWidth = hair;
+    ctx.beginPath();
     for (const level of chart.levels) {
-      const y = crisp(chart.y(level)) + 0.5 / dpr;
-      ctx.beginPath();
+      const y = crisp(chart.y(level)) + hair / 2;
       ctx.moveTo(box.left, y);
       ctx.lineTo(plotRight, y);
-      ctx.stroke();
-      ctx.fillText(level.toLocaleString("en-US"), plotRight + (small ? 8 : 12), y);
     }
+    ctx.stroke();
+    if (!font) return;
+    annotate(alpha * 0.6);
+    for (const level of chart.levels) ctx.fillText(level.toLocaleString("en-US"), plotRight + (small ? 8 : 12), chart.y(level));
+    ctx.fillText(small ? "6 months, weekly" : "1 year, weekly", box.left + ctx.measureText("S&P 500").width + 10, box.top - 30);
+    ctx.globalAlpha = alpha * 0.9;
     ctx.fillStyle = TEXT;
-    ctx.fillText("S&P 500", box.left, box.top - 28);
-    ctx.fillStyle = MUTED;
-    ctx.fillText(small ? "6M weekly" : "1Y weekly", box.left + (small ? 52 : 60), box.top - 28);
+    ctx.fillText("S&P 500", box.left, box.top - 30);
   }
 
-  // 2. Line: drawn up to `head`; from 1.6s it gives way to candles, left to right.
+  // 2. Line: one fine stroke, brightest at its tip. Its left end fades as the candles take over.
   function drawLine() {
-    const { points, candles } = chart;
-    const head = ramp(t, LINE, CANDLES) * (points.length - 1);
-    const firstWhole = candles.findIndex((c) => t < c.lockAt);
-    if (firstWhole === -1) return;
-    const from = firstWhole * 5;
-    if (head <= from) return;
+    const { points } = chart;
+    const head = glide(ramp(t, LINE, CANDLES + 0.1)) * (points.length - 1);
+    const whole = Math.min(points.length - 2, Math.floor(head));
+    const tip = [lerp(points[whole][0], points[whole + 1][0], head - whole), lerp(points[whole][1], points[whole + 1][1], head - whole)];
+    const soft = box.plotWidth * 0.08;
+    const fadeX = lerp(box.left - soft, tip[0], glide(ramp(t, CANDLES, CANDLES + CANDLE_WAVE)));
 
-    const whole = Math.floor(head);
-    const path = new Path2D();
-    path.moveTo(points[from][0], points[from][1]);
-    for (let i = from + 1; i <= whole; i++) path.lineTo(points[i][0], points[i][1]);
-    let tip = points[whole];
-    if (whole < points.length - 1) {
-      const k = head - whole;
-      tip = [lerp(points[whole][0], points[whole + 1][0], k), lerp(points[whole][1], points[whole + 1][1], k)];
-      path.lineTo(tip[0], tip[1]);
+    const path = new Path2D(), recent = new Path2D();
+    const recentFrom = Math.max(0, whole - Math.round(points.length * 0.12));
+    path.moveTo(points[0][0], points[0][1]);
+    recent.moveTo(points[recentFrom][0], points[recentFrom][1]);
+    for (let i = 1; i <= whole; i++) {
+      path.lineTo(points[i][0], points[i][1]);
+      if (i > recentFrom) recent.lineTo(points[i][0], points[i][1]);
     }
+    path.lineTo(tip[0], tip[1]);
+    recent.lineTo(tip[0], tip[1]);
 
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 1;
-    const area = new Path2D(path);
-    area.lineTo(tip[0], box.bottom + 20);
-    area.lineTo(points[from][0], box.bottom + 20);
-    const fill = ctx.createLinearGradient(0, box.top, 0, box.bottom + 20);
-    fill.addColorStop(0, rgba(ICE, 0.08));
-    fill.addColorStop(1, rgba(ICE, 0));
-    ctx.fillStyle = fill;
-    ctx.fill(area);
-
+    const span = Math.max(1, tip[0] - fadeX);
+    const stroke = ctx.createLinearGradient(fadeX, 0, fadeX + span, 0);
+    stroke.addColorStop(0, rgba(ICE, 0));
+    stroke.addColorStop(Math.min(1, soft / span), rgba(mix(ICE, FROST, 0.25), 0.95));
+    stroke.addColorStop(1, rgba(FROST));
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1 - smooth(ramp(t, CANDLES + 0.5, CANDLES + 0.7)); // so no scrap is left at the end
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    for (const [width, color] of [[6, rgba(DEEP, 0.12)], [3, rgba(ICE, 0.25)], [1.3, rgba(mix(ICE, FROST, 0.6), 0.95)]]) {
-      ctx.lineWidth = width;
-      ctx.strokeStyle = color;
-      ctx.stroke(path);
-    }
-    if (t < CANDLES + 0.1) { // the bright tip where the streams pour in
-      const r = small ? 22 : 34;
-      ctx.globalAlpha = 1 - ramp(t, CANDLES - 0.05, CANDLES + 0.1);
-      const light = ctx.createRadialGradient(tip[0], tip[1], 0, tip[0], tip[1], r);
-      light.addColorStop(0, rgba(FROST, 0.95));
-      light.addColorStop(0.07, rgba(ICE, 0.45));
-      light.addColorStop(0.3, rgba(ICE, 0.12));
-      light.addColorStop(1, rgba(ICE, 0));
-      ctx.fillStyle = light;
-      ctx.fillRect(tip[0] - r, tip[1] - r, r * 2, r * 2);
-    }
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = stroke;
+    ctx.stroke(path);
+
+    const bright = 1 - smooth(ramp(t, CANDLES - 0.3, CANDLES + 0.3));
+    const near = light[0].createLinearGradient(points[recentFrom][0], 0, tip[0] + 1, 0);
+    near.addColorStop(0, rgba(ICE, 0));
+    near.addColorStop(1, rgba(ICE, 0.6 * bright * smooth(ramp(t, LINE, LINE + 0.4))));
+    light[0].lineWidth = 5;
+    light[0].strokeStyle = near;
+    light[0].stroke(recent);
   }
 
-  // 3. Candles: each week's piece of the line grows a body, then wicks, and flashes as it locks.
+  // 3. Candles: each week's piece of the line opens into a slim candle and takes on its color.
   function drawCandles() {
     ctx.globalCompositeOperation = "source-over";
-    const fade = 1 - ramp(t, FREEZE, FREEZE + 0.22);
+    const gone = smooth(ramp(t, TITLE, TITLE + 0.4));
     for (const c of chart.candles) {
-      const u = ramp(t, c.lockAt, c.lockAt + 0.22);
+      const u = ramp(t, c.lockAt, c.lockAt + 0.65);
       if (u === 0) continue;
-      const body = easeBack(ramp(u, 0, 0.65)), wick = easeOut(ramp(u, 0.35, 1));
-      const top = lerp(c.middle, c.bodyTop, body), bottom = lerp(c.middle, c.bodyBottom, body);
-      const width = Math.max(1, Math.round(lerp(1, c.width, body) * dpr)) / dpr;
-      const x = crisp(c.x - width / 2);
-      const color = c.up ? UP : DOWN;
-      const wickW = Math.max(1, Math.round(1.25 * dpr)) / dpr;
-      ctx.globalAlpha = fade;
-      ctx.fillStyle = rgba(color, 0.75);
-      ctx.fillRect(x + (width - wickW) / 2, lerp(top, c.high, wick), wickW, lerp(bottom, c.low, wick) - lerp(top, c.high, wick));
+      const open = expoOut(u), wick = expoOut(ramp(u, 0.15, 1));
+      const width = crisp(c.width), left = crisp(c.x - width / 2), middleX = left + width / 2;
+      const top = lerp(c.middle, crisp(c.bodyTop), open), bottom = lerp(c.middle, crisp(c.bodyBottom), open);
+      const w = lerp(hair, width, open), height = Math.max(2 * hair, bottom - top);
+      const color = mix(ICE, c.up ? UP : DOWN, smooth(ramp(u, 0.1, 0.7)));
+      ctx.globalAlpha = smooth(ramp(u, 0, 0.3)) * (1 - gone);
       ctx.fillStyle = rgba(color);
-      ctx.fillRect(x, top, width, Math.max(1.5, bottom - top));
-      if (u < 1) {
-        ctx.fillStyle = rgba(FROST, (1 - u) ** 1.5);
-        ctx.fillRect(x - 1, top - 1, width + 2, Math.max(1.5, bottom - top) + 2);
+      const wickX = crisp(middleX - hair / 2), high = lerp(top, c.high, wick), low = lerp(bottom, c.low, wick);
+      ctx.fillRect(wickX, high, hair, top - high);
+      ctx.fillRect(wickX, top + height, hair, Math.max(0, low - top - height));
+      ctx.fillRect(middleX - w / 2, top, w, height);
+      if (u < 1) { // only a candle that is still forming glows
+        light[0].fillStyle = rgba(color, 0.28 * smooth(ramp(u, 0, 0.2)) * (1 - smooth(u)));
+        light[0].fillRect(middleX - w / 2 - 1, top - 1, w + 2, height + 2);
       }
     }
   }
 
-  // 4. Depth: steps fill outward from the center, green to the left and red to the right.
+  // 4. Depth: fine steps open outward from the center, green to the left and red to the right.
   function drawDepth() {
-    const open = easeOut(ramp(t, DEPTH, FREEZE + 0.2));
-    const fade = 1 - ramp(t, FREEZE + 0.14, FREEZE + 0.36);
-    const center = W / 2, half = box.width / 2;
-    ctx.globalAlpha = fade;
+    const open = glide(ramp(t, DEPTH, DEPTH + 0.95)), swell = 16; // how many outer steps are still rising
+    const fade = 1 - smooth(ramp(t, TITLE + 0.05, TITLE + 0.45));
+    const center = W / 2, gap = 4;
+    ctx.globalCompositeOperation = "source-over";
     for (const [steps, sign, color] of [[chart.bids, -1, UP], [chart.asks, 1, DOWN]]) {
+      const stepW = (box.width / 2 - gap) / steps.length;
+      const reach = open * (steps.length + swell);
       const edge = new Path2D();
-      const gap = 3, stepW = (half - gap) / steps.length;
-      const reach = open * steps.length;
       let x = center + sign * gap;
       edge.moveTo(x, box.depthBottom);
       for (let i = 0; i < steps.length && i < reach; i++) {
-        const rise = easeOut(Math.min(1, reach - i));
-        const y = crisp(lerp(box.depthBottom, box.depthTop, steps[i] * rise));
+        const y = lerp(box.depthBottom, crisp(lerp(box.depthBottom, box.depthTop, steps[i])), smooth(Math.min(1, (reach - i) / swell)));
         edge.lineTo(x, y);
-        x = center + sign * (gap + stepW * Math.min(i + 1, reach));
+        x = center + sign * (gap + stepW * (i + 1));
         edge.lineTo(x, y);
       }
       const area = new Path2D(edge);
       area.lineTo(x, box.depthBottom);
       const fill = ctx.createLinearGradient(0, box.depthTop, 0, box.depthBottom);
-      fill.addColorStop(0, rgba(color, 0.18));
-      fill.addColorStop(1, rgba(color, 0.03));
-      ctx.globalCompositeOperation = "source-over";
+      fill.addColorStop(0, rgba(color, 0.12));
+      fill.addColorStop(1, rgba(color, 0));
+      ctx.globalAlpha = fade;
       ctx.fillStyle = fill;
       ctx.fill(area);
-      ctx.globalCompositeOperation = "lighter";
       ctx.lineJoin = "miter";
-      for (const [width, alpha] of [[5, 0.14], [1.5, 0.95]]) {
-        ctx.lineWidth = width;
-        ctx.strokeStyle = rgba(color, alpha);
-        ctx.stroke(edge);
-      }
+      ctx.lineCap = "butt";
+      ctx.lineWidth = 2 * hair;
+      ctx.strokeStyle = rgba(color, 0.7);
+      ctx.stroke(edge);
     }
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = fade * ramp(t, DEPTH + 0.1, DEPTH + 0.4);
-    ctx.font = `500 ${small ? 10 : 11}px ${MONO}`;
-    ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = MUTED;
-    for (const [text, align, x] of [["BID", "left", box.left], ["DEPTH", "center", center], ["ASK", "right", box.right]]) {
-      ctx.textAlign = align;
-      ctx.fillText(text, x, box.depthBottom + 20);
+    if (!font) return;
+    for (const [text, align, x] of [["Bid", "left", box.left], ["Depth", "center", center], ["Ask", "right", box.right]]) {
+      annotate(0.6 * fade * smooth(ramp(t, DEPTH + 0.2, DEPTH + 0.8)), align, "alphabetic");
+      ctx.fillText(text, x, box.depthBottom + 22);
     }
   }
 
-  // 5. Freeze: green and red pieces of the chart turn icy as they snap into the letters.
-  function drawDots() {
-    const fade = 1 - ramp(t, 3.06, 3.2);
-    if (fade === 0) return;
-    const SHADES = 6;
-    const dotsBy = new Map(), trailsBy = new Map();
-    for (let i = 0; i < dots.length; i += quality === 0 ? 2 : 1) {
-      const d = dots[i];
-      const u = ramp(t, d.start, d.start + d.time);
-      if (u === 0) continue;
-      const [x, y] = dotPoint(d, u);
-      const shade = Math.floor(ramp(u, 0.25, 0.8) * (SHADES - 1));
-      const key = `${d.up ? "u" : "d"}${shade}`;
-      if (!dotsBy.has(key)) { dotsBy.set(key, new Path2D()); trailsBy.set(key, new Path2D()); }
-      dotsBy.get(key).rect(x - d.size / 2, y - d.size / 2, d.size, d.size);
-      if (u < 1) {
-        const [px, py] = dotPoint(d, Math.max(0, u - 0.09));
-        trailsBy.get(key).moveTo(px, py);
-        trailsBy.get(key).lineTo(x, y);
-      }
-    }
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = fade;
-    ctx.lineWidth = 1;
-    for (const [key, path] of dotsBy) {
-      const color = mix(key[0] === "u" ? UP : DOWN, mix(ICE, FROST, 0.35), Number(key.slice(1)) / (SHADES - 1));
-      ctx.fillStyle = rgba(color, 0.95);
-      ctx.fill(path);
-      ctx.strokeStyle = rgba(color, 0.35);
-      ctx.stroke(trailsBy.get(key));
-    }
-  }
-
-  function drawName() {
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = ramp(t, 2.98, 3.14);
-    ctx.fillStyle = rgba(FROST);
-    paintName(ctx, name);
-    // A block cursor after the last letter, blinking.
-    if (t >= 3 && (t - 3) % 0.44 < 0.26) {
-      const end = name.lines.at(-1);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = rgba(ICE);
-      ctx.fillRect(crisp(end.x + end.text.length * name.advance), crisp(end.y - name.size * 0.72), crisp(name.size * 0.46), crisp(name.size * 0.74));
-    }
-  }
-
-  // Small readouts at the four corners of the name. A number that hasn't loaded is left out.
-  function drawReadouts() {
-    const count = easeOut(ramp(t, 2.86, 3.3));
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = ramp(t, 2.86, 3.05);
-    ctx.font = `500 ${small ? 11 : 13}px ${MONO}`;
-    ctx.textBaseline = "alphabetic";
-    const { left, readoutRight: right, above, below } = name;
-    ctx.textAlign = "left";
-    ctx.fillStyle = MUTED;
-    ctx.fillText(new Date().toLocaleTimeString("en-US", { hour12: false }), left, above);
-    if (config) {
-      ctx.fillText(`${Math.round(config.tickers * count)} TICKERS`, left, below);
-      ctx.textAlign = "right";
-      ctx.fillText(`${Math.round(config.sectors * count)} SECTORS`, right, below);
-    }
-    const pct = getMarket()?.tickers["^GSPC"]?.changePct;
-    if (pct != null) {
-      const text = formatPct(pct * count);
-      ctx.textAlign = "right";
-      ctx.fillText("S&P 500", right - ctx.measureText(`${text} `).width, above);
-      const dir = directionOf(pct);
-      ctx.fillStyle = dir === "up" ? rgba(UP) : dir === "down" ? rgba(DOWN) : MUTED;
-      ctx.fillText(text, right, above);
-    }
-  }
-
-  // Glow: shrink the picture, which blurs it, and put the blur behind the picture.
+  // Glow: only the highlights, blurred by shrinking them, and placed behind the picture.
   // Behind, not on top, so the site's green and red keep their exact color.
   function drawGlow() {
-    let source = canvas;
-    for (const g of glow) {
-      g.globalCompositeOperation = "copy";
-      g.drawImage(source, 0, 0, g.canvas.width, g.canvas.height);
-      source = g.canvas;
+    for (let i = 1; i < light.length; i++) {
+      light[i].globalCompositeOperation = "copy";
+      light[i].drawImage(light[i - 1].canvas, 0, 0, light[i].canvas.width, light[i].canvas.height);
     }
-    const flash = 1 + 0.8 * ramp(t, 2.95, 3.12) * (1 - ramp(t, 3.12, 3.45)); // the letters locking in
     ctx.globalCompositeOperation = "destination-over";
-    glow.forEach((g, i) => {
-      ctx.globalAlpha = Math.min(1, glowLevel * flash * [0.4, 0.4, 0.45, 0.5][i]);
-      ctx.drawImage(g.canvas, 0, 0, W, H);
+    light.forEach((l, i) => {
+      ctx.globalAlpha = glowLevel * [0.25, 0.4, 0.5][i];
+      ctx.drawImage(l.canvas, 0, 0, l.canvas.width * [4, 8, 16][i], l.canvas.height * [4, 8, 16][i]);
     });
   }
 
-  // 6. Enter: a scan line sweeps down and wipes the intro away behind it.
-  function drawEnter() {
-    const k = ramp(t, ENTER, END);
-    const y = k * k * (3 - 2 * k) * (H + 20); // eases in and out
-    const soft = 90;
-    ctx.globalCompositeOperation = "destination-out";
+  // 5. Title: fine pieces of the chart drift into the letters and fade as they land...
+  function drawPieces() {
+    if (t > READY) return;
+    const STEPS = 14, TAIL = 6;
+    const groups = new Map(); // pieces at the same point of their flight share a color
+    for (let i = 0; i < pieces.length; i += quality === 0 ? 2 : 1) {
+      const d = pieces[i];
+      let u = ramp(t, d.start, d.start + d.time);
+      if (u === 0 || u === 1) continue;
+      const key = Math.floor(u * STEPS) * 2 + (d.up ? 1 : 0);
+      if (!groups.has(key)) groups.set(key, Array.from({ length: TAIL }, () => new Path2D()));
+      let [x, y] = piecePoint(d, u);
+      for (const path of groups.get(key)) { // a curved tail that thins out, like the streams
+        path.moveTo(x, y);
+        [x, y] = piecePoint(d, Math.max(0, u -= 0.034));
+        path.lineTo(x, y);
+      }
+    }
+    ctx.globalCompositeOperation = "lighter";
     ctx.globalAlpha = 1;
-    const wipe = ctx.createLinearGradient(0, y - soft, 0, y);
-    wipe.addColorStop(0, "rgba(0,0,0,1)");
-    wipe.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = wipe;
-    ctx.fillRect(0, 0, W, y);
+    ctx.lineCap = "butt";
+    ctx.lineWidth = hair * (dpr > 1 ? 1.3 : 1);
+    for (const [key, tail] of groups) {
+      const u = (Math.floor(key / 2) + 0.5) / STEPS;
+      const color = mix(key % 2 ? UP : DOWN, ICE, 0.5 + 0.5 * smooth(ramp(u, 0, 0.35)));
+      const alpha = 0.7 * smooth(ramp(u, 0, 0.2)) * (1 - smooth(ramp(u, 0.5, 0.95)));
+      tail.forEach((path, j) => {
+        ctx.strokeStyle = rgba(color, alpha * (1 - j / TAIL) ** 1.2);
+        ctx.stroke(path);
+      });
+    }
+  }
+
+  // ...while the name comes into focus: from a soft blur to sharp, settling slightly in size.
+  function drawTitle() {
+    const arrive = ramp(t, TITLE + 0.3, READY), leave = smooth(ramp(t, EXIT, EXIT + 0.32));
+    if (arrive === 0) return;
+    const focus = easeOut(arrive);
+    const blur = arrive < 1 ? (title.levels.length - 1) * (1 - focus) : 4 * leave;
+    paintTitle(blur, smooth(ramp(arrive, 0, 0.6)) * (1 - leave), 1 + 0.035 * (1 - focus), "lighter");
+    if (glowLevel > 0) paintTitle(title.levels.length - 1, 0.16 * glowLevel * focus * (1 - leave), 1, "destination-over");
+  }
+
+  // Draws the name at any blur, by blending the two nearest ready-made versions.
+  function paintTitle(blur, alpha, scale, operation) {
+    const sharper = Math.min(title.levels.length - 1, Math.floor(blur)), k = blur - sharper;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // whole screen pixels, so the finished name is crisp
+    ctx.globalCompositeOperation = operation;
+    const w = title.width * scale, h = title.height * scale;
+    const x = title.x - (w - title.width) / 2, y = title.y - (h - title.height) / 2;
+    for (const [level, share] of [[sharper, 1 - k], [sharper + 1, k]]) {
+      if (share < 0.004 || !title.levels[level]) continue;
+      ctx.globalAlpha = alpha * share;
+      ctx.drawImage(title.levels[level], x, y, w, h);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // One quiet row of facts under the name (two rows on phones). What hasn't loaded is left out.
+  function drawReadouts() {
+    const from = READY - 0.4;
+    if (t < from) return;
+    const count = expoOut(ramp(t, from, from + 0.9));
+    const clock = () => new Date().toLocaleTimeString("en-US", { hour12: false });
+    ctx.font = `400 ${small ? 11 : 12}px ${font}`;
+    if (!readouts) { // laid out once from the final values, so nothing shifts while they count up
+      const pct = getMarket()?.tickers["^GSPC"]?.changePct;
+      const items = [
+        pct != null && { label: "S&P 500 ", value: (k) => formatPct(pct * k), color: { up: rgba(UP), down: rgba(DOWN) }[directionOf(pct)] },
+        config && { label: "", value: (k) => `${Math.round(config.tickers * k)} tickers` },
+        config && { label: "", value: (k) => `${Math.round(config.sectors * k)} sectors` },
+        { label: "", value: clock },
+      ].filter(Boolean);
+      const perRow = small ? 2 : items.length, gap = small ? 24 : 36;
+      items.forEach((item) => {
+        item.labelWidth = ctx.measureText(item.label).width;
+        item.width = item.labelWidth + ctx.measureText(item.value(1)).width;
+      });
+      for (let i = 0; i < items.length; i += perRow) {
+        const row = items.slice(i, i + perRow);
+        let x = (W - row.reduce((sum, item) => sum + item.width + gap, -gap)) / 2;
+        for (const item of row) {
+          item.x = x;
+          item.y = title.below + (i / perRow) * 22;
+          x += item.width + gap;
+        }
+      }
+      readouts = items;
+    }
     ctx.globalCompositeOperation = "source-over";
-    const light = ctx.createLinearGradient(0, y - soft, 0, y);
-    light.addColorStop(0, rgba(ICE, 0));
-    light.addColorStop(1, rgba(ICE, 0.16));
-    ctx.fillStyle = light;
-    ctx.fillRect(0, y - soft, W, soft);
-    ctx.fillStyle = rgba(FROST, 0.95);
-    ctx.fillRect(0, crisp(y), W, 1.5);
-    if (!skipped) overlay.style.opacity = 1 - ramp(t, 3.7, END) ** 2;
-    canvas.style.transform = `scale(${1 + 0.05 * easeInOut(ramp(t, ENTER, END))})`;
+    ctx.globalAlpha = 0.75 * smooth(ramp(t, from, from + 0.6)) * (1 - smooth(ramp(t, EXIT, EXIT + 0.3)));
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const rise = 6 * (1 - expoOut(ramp(t, from, from + 0.9)));
+    for (const item of readouts) {
+      ctx.fillStyle = MUTED;
+      ctx.fillText(item.label, item.x, item.y + rise);
+      ctx.fillStyle = item.color ?? MUTED;
+      ctx.fillText(item.value(count), item.x + item.labelWidth, item.y + rise);
+    }
+  }
+
+  // 6. Enter: the name softens and clears first, so it never overlaps the dashboard's text.
+  // Then the dark dissolves, drifting slightly larger, as the dashboard comes into focus.
+  // The live blur is only for wide screens that are keeping up; it's too slow for phones.
+  function crossFade() {
+    const k = smooth(ramp(t, EXIT + 0.2, END));
+    canvas.style.opacity = 1 - k;
+    canvas.style.transform = `scale(${1 + 0.04 * smooth(ramp(t, EXIT, END))})`;
+    if (!small && !medium) {
+      const blur = quality === 2 ? `blur(${(10 * (1 - k)).toFixed(2)}px)` : "none";
+      overlay.style.webkitBackdropFilter = blur;
+      overlay.style.backdropFilter = blur;
+    }
   }
 }
 
@@ -508,62 +533,69 @@ function readConfig({ sections }) {
   };
 }
 
-// The streams run in a few shared currents, which is what makes them read as water.
-// Each current: where it enters (as a share of the screen), which way it heads
-// first, and which part of the price line it feeds.
-function makeStreams(count, W, H, small) {
+// The streams run in six currents, which is what makes them read as water. Each
+// current: where it enters (as a share of the screen), which way it heads first,
+// and which part of the price line it feeds. Its streams lie side by side in even
+// lanes, and `order` keeps their endings in the same order, so they rarely cross.
+function makeStreams(count, W, H, box) {
   const currents = [
-    { x: -0.04, y: 0.14, dx: 0.36, dy: 0.02, feeds: [0, 0.6], side: -1 },
-    { x: -0.04, y: 0.84, dx: 0.4, dy: -0.06, feeds: [0, 0.65], side: -1 },
-    { x: 0.2, y: -0.06, dx: 0.14, dy: 0.34, feeds: [0.1, 0.55], side: -1 },
-    { x: 0.4, y: 1.06, dx: 0.02, dy: -0.4, feeds: [0.25, 0.75], side: -1 },
-    { x: 0.6, y: -0.06, dx: 0.06, dy: 0.32, feeds: [0.45, 0.9], side: -1 },
-    { x: 1.04, y: 0.82, dx: -0.24, dy: -0.04, feeds: [0.6, 1], side: 1 },
-    { x: 1.04, y: 0.24, dx: -0.2, dy: 0.08, feeds: [0.7, 1], side: 1 },
+    { x: -0.04, y: 0.12, dx: 0.34, dy: 0.04, feeds: [0, 0.5], order: -1, delay: 0 },
+    { x: -0.04, y: 0.88, dx: 0.38, dy: -0.06, feeds: [0, 0.6], order: 1, delay: 0.1 },
+    { x: 0.5, y: -0.06, dx: -0.04, dy: 0.34, feeds: [0.2, 0.75], order: 1, delay: 0.15 },
+    { x: 0.6, y: 1.06, dx: -0.06, dy: -0.38, feeds: [0.35, 0.9], order: 1, delay: 0.05 },
+    { x: 1.04, y: 0.14, dx: -0.26, dy: 0.04, feeds: [0.6, 1], order: 1, delay: 0.1 },
+    { x: 1.04, y: 0.86, dx: -0.28, dy: -0.06, feeds: [0.65, 1], order: -1, delay: 0 },
   ];
+  const lanes = Math.ceil(count / currents.length);
   return Array.from({ length: count }, (_, i) => {
-    const c = currents[i % currents.length];
-    const lane = random() + random() - 1; // -1 to 1, mostly near the middle
+    const c = currents[i % currents.length], n = Math.floor(i / currents.length);
+    const lane = ((n + 0.5) / lanes) * 2 - 1 + between(-0.4, 0.4) / lanes; // -1 to 1, evenly spread
+    const along = lerp(c.feeds[0], c.feeds[1], (1 + lane * c.order) / 2);
     const fromSide = c.x < 0 || c.x > 1;
+    // Never head past the landing point, or the stream would have to double back.
+    const limit = lerp(c.x * W, box.left + box.plotWidth * along, 0.7);
+    const x1 = (c.x + c.dx) * W;
     return {
-      c, lane, fromSide,
+      lane, fromSide, along, level: fromSide ? 0.45 : 0.2,
       x0: c.x * W, y0: c.y * H,
-      x1: (c.x + c.dx) * W, y1: (c.y + c.dy) * H,
-      reach: c.side * W * between(0.03, 0.09), // it meets the price line from this side
-      spread: (fromSide ? H : W) * 0.24,
-      wave: Math.min(W, H) * 0.08, phase: (i % currents.length) * 1.7 + lane * 0.9,
-      along: lerp(c.feeds[0], c.feeds[1], random()),
-      start: between(-0.75, 0.2), late: between(-0.02, 0.05), tail: between(0.4, 0.85),
-      deep: random() < 0.45,
+      x1: c.x < 0 ? Math.min(x1, limit) : c.x > 1 ? Math.max(x1, limit) : x1, y1: (c.y + c.dy) * H,
+      spread: (fromSide ? H * 0.3 : W * 0.26),
+      wave: Math.min(W, H) * 0.06, phase: (i % currents.length) * 1.7 + lane * 1.1,
+      start: -0.5 + c.delay + 0.25 * lane * lane + between(0, 0.2),
+      end: LINE + whenGlide(along) * (CANDLES + 0.1 - LINE), // lands just as the line gets there
+      lag: between(0.85, 1.15),                              // how far the tail trails behind
+      style: n % 6 === 0 ? 0 : n % 3 === 1 ? 2 : 1,          // a few bright, the rest quiet
     };
   });
 }
 
-// Where a stream is at progress u (0 = edge of the screen, 1 = on the price line).
-function streamPoint(s, u, targetX, targetY, t) {
-  const p = u * (0.78 + 0.22 * u * u); // speeds up as it nears the line
+// How far along its path a stream is: quick at first, then it eases into the line.
+const travel = (k) => 1 - (1 - k) ** 1.7;
+
+// Where a stream is at progress p (0 = edge of the screen, 1 = on the price line).
+function streamPoint(s, p, targetX, targetY, t) {
   const q = 1 - p;
   const a = q * q * q, b = 3 * q * q * p, c = 3 * q * p * p, d = p * p * p;
   // It levels out before it arrives, so it merges along the line instead of hitting it head-on.
-  const x = a * s.x0 + b * s.x1 + c * (lerp(targetX, s.x1, 0.45) + s.reach) + d * targetX;
+  const x = a * s.x0 + b * s.x1 + c * lerp(targetX, s.x1, s.level) + d * targetX;
   const y = a * s.y0 + b * s.y1 + c * lerp(targetY, s.y1, 0.15) + d * targetY;
-  const sway = s.lane * s.spread * q + Math.sin(p * 7 - t * 3 + s.phase) * s.wave * q;
+  const sway = s.lane * s.spread * q + Math.sin(p * 5 - t * 1.6 + s.phase) * s.wave * q;
   return s.fromSide ? [x, y + sway] : [x + sway, y];
 }
 
 // Drifting labels, one per cell of a loose grid so they never collide.
 function makeLabels(count, W, H) {
-  const words = ["BID", "ASK", "DEPTH", "LIQ"];
-  const columns = W < 640 ? 3 : 6, rows = Math.ceil(count / columns);
+  const words = ["Bid", "Ask", "Depth", "Liq"];
+  const columns = W < 640 ? 2 : 4, rows = Math.ceil(count / columns);
   return Array.from({ length: count }, (_, i) => {
     const column = i % columns, row = Math.floor(i / columns);
     return {
       word: i % 4 === 2 ? words[Math.floor(i / 4) % words.length] : null,
       pick: i - Math.floor((i + 1) / 4),
-      x: ((column + between(0.15, 0.6)) / columns) * W,
+      x: ((column + between(0.2, 0.65)) / columns) * W,
       y: ((row + between(0.2, 0.8)) / rows) * H * 0.84 + H * 0.08,
-      drift: between(18, 46) * (column < columns / 2 ? 1 : -1),
-      start: between(0.02, 0.35),
+      drift: between(14, 30) * (column < columns / 2 ? 1 : -1),
+      start: between(0.05, 0.45),
     };
   });
 }
@@ -586,10 +618,10 @@ function makeChart(ticker, weeks, box) {
     const week = closes.slice(k * 5, k * 5 + 6);
     const open = week[0], close = week.at(-1);
     return {
-      up: close >= open, x: box.left + (k + 0.5) * slot, width: Math.max(3, slot * 0.62),
+      up: close >= open, x: box.left + (k + 0.5) * slot, width: Math.min(9, Math.max(3, slot * 0.42)),
       bodyTop: y(Math.max(open, close)), bodyBottom: y(Math.min(open, close)), middle: y((open + close) / 2),
       high: y(Math.max(...week)), low: y(Math.min(...week)),
-      lockAt: CANDLES + 0.58 * (k / count),
+      lockAt: CANDLES + CANDLE_WAVE * whenGlide(k / count),
     };
   });
 
@@ -620,80 +652,104 @@ function makeChart(ticker, weeks, box) {
   };
 }
 
-// One line on wide screens, two on phones. Letters are placed one by one at a
-// fixed spacing, so the particles and the final text line up exactly.
-function nameLayout(W, H, small) {
+// The name, in the site's font with wide letter spacing: one line on wide screens,
+// two on phones. It's drawn once, sharp, plus five ready-made versions that are each
+// blurrier than the last. Blending those looks like a lens focusing, and costs far
+// less than blurring live on every frame.
+function makeTitle(W, H, dpr, small, font) {
   const texts = small ? ["COLDWATER", "TERMINAL"] : ["COLDWATER TERMINAL"];
-  const longest = texts[0].length;
-  const width = Math.min(W - (small ? 56 : 128), 1000);
-  const advance = width / (longest + 0.6); // leaves room for the cursor
-  const size = advance / 0.72;
-  const lineHeight = size * 1.2;
-  const left = (W - width) / 2;
-  const firstY = H * 0.47 + size * 0.36 - ((texts.length - 1) * lineHeight) / 2;
-  const lines = texts.map((text, i) => ({ text, x: left, y: firstY + i * lineHeight }));
-  return {
-    W, H, size, advance, lines, left, right: left + width,
-    readoutRight: small ? left + longest * advance - (advance - size * 0.6) : left + width, // under the last letter
-    above: firstY - size * 0.72 - (small ? 24 : 36), below: lines.at(-1).y + (small ? 36 : 52),
+  const SPACING = 0.2; // between letters, as a share of the font size
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = `500 100px ${font}`;
+  const lines = texts.map((text) => {
+    let at = 0;
+    const letters = [...text].map((letter) => {
+      const start = at;
+      at += probe.measureText(letter).width / 100 + SPACING;
+      return { letter, at: start };
+    });
+    return { letters, width: at - SPACING };
+  });
+  const size = Math.min(W - (small ? 64 : 144), 960) / Math.max(...lines.map((l) => l.width));
+  const lineHeight = size * 1.45, capHeight = size * 0.73;
+  const block = capHeight + (lines.length - 1) * lineHeight;
+  const firstY = H * 0.47 - block / 2 + capHeight;
+
+  const pad = small ? 40 : 72; // room for the blur to spread
+  const x = Math.round((small ? 32 - pad : (W - Math.max(...lines.map((l) => l.width)) * size) / 2 - pad) * dpr);
+  const y = Math.round((firstY - capHeight - pad) * dpr);
+  const width = Math.round(W * dpr) - 2 * x, height = Math.round((block + 2 * pad) * dpr);
+  const paint = (context, scale) => {
+    context.setTransform(scale, 0, 0, scale, (-x / dpr) * scale, (-y / dpr) * scale);
+    context.font = `500 ${size}px ${font}`;
+    context.textBaseline = "alphabetic";
+    context.fillStyle = rgba(FROST);
+    lines.forEach((line, i) => {
+      const left = (W - line.width * size) / 2;
+      for (const { letter, at } of line.letters) context.fillText(letter, left + at * size, firstY + i * lineHeight);
+    });
   };
-}
 
-function paintName(ctx, name) {
-  ctx.font = `500 ${name.size}px ${MONO}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  for (const line of name.lines) {
-    [...line.text].forEach((letter, i) => ctx.fillText(letter, line.x + i * name.advance, line.y));
-  }
-}
-
-// Draws the name on a hidden canvas and returns up to `count` points inside the letters.
-function sampleName(name, count) {
-  const c = document.createElement("canvas");
-  c.width = name.W;
-  c.height = name.H;
-  const hidden = c.getContext("2d", { willReadFrequently: true });
-  paintName(hidden, name);
-  const top = Math.floor(name.above), height = Math.ceil(name.below) - top;
-  const { data } = hidden.getImageData(0, top, name.W, height);
-  const inside = (x, y) => data[(Math.floor(y) * name.W + Math.floor(x)) * 4 + 3] > 128;
-  let area = 0;
-  for (let i = 3; i < data.length; i += 4) if (data[i] > 128) area++;
-  const step = Math.max(1.5, Math.sqrt(area / count));
-  const dots = [];
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < name.W; x += step) {
-      if (inside(x, y)) dots.push({ x, y: y + top, size: Math.max(1.2, step * 0.55) });
+  const blank = (w, h, options) => {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.ceil(w));
+    c.height = Math.max(1, Math.ceil(h));
+    return c.getContext("2d", options);
+  };
+  const sharp = blank(width, height);
+  paint(sharp, dpr);
+  const levels = [sharp.canvas];
+  for (let level = 1; level <= 5; level++) { // halve it `level` times, then double it back up
+    const sizes = Array.from({ length: level + 1 }, (_, i) => [width / 2 ** i, height / 2 ** i]);
+    let image = sharp.canvas;
+    for (const [w, h] of [...sizes.slice(1), ...sizes.slice(0, -1).reverse()]) {
+      const next = blank(w, h);
+      next.imageSmoothingQuality = "high";
+      next.drawImage(image, 0, 0, next.canvas.width, next.canvas.height);
+      image = next.canvas;
     }
+    levels.push(image);
   }
-  return dots;
+
+  // Every pixel inside the letters, for the pieces to aim at.
+  const w1 = Math.ceil(width / dpr), h1 = Math.ceil(height / dpr);
+  const plain = blank(w1, h1, { willReadFrequently: true });
+  paint(plain, 1);
+  const { data } = plain.getImageData(0, 0, w1, h1);
+  const inside = [];
+  for (let i = 0; i < w1 * h1; i++) if (data[i * 4 + 3] > 128) inside.push([(i % w1) + x / dpr, Math.floor(i / w1) + y / dpr]);
+
+  return { levels, x, y, width, height, inside, below: firstY + (lines.length - 1) * lineHeight + (small ? 44 : 56) };
 }
 
-// Gives every letter point a starting place on the chart. Both lists run left to
-// right, so the pieces flow inward together instead of criss-crossing.
-function aimDots(dots, chart, box) {
-  const starts = dots.map((_, i) => {
+// The fine pieces that carry the chart into the name. Starts and landings both run
+// left to right, and neighbors curve the same way, so they flow together.
+function makePieces(title, chart, box, count) {
+  const byX = (a, b) => a.x - b.x;
+  const ends = Array.from({ length: count }, () => {
+    const [x, y] = title.inside[Math.floor(random() * title.inside.length)];
+    return { x, y };
+  }).sort(byX);
+  const starts = Array.from({ length: count }, (_, i) => {
     if (i % 5 < 3) {
       const c = chart.candles[Math.floor(random() * chart.candles.length)];
-      return { x: c.x + between(-0.5, 0.5) * c.width, y: between(c.bodyTop, c.bodyBottom), up: c.up, start: FREEZE + between(0, 0.12) };
+      return { x: c.x + between(-0.5, 0.5) * c.width, y: between(c.bodyTop, c.bodyBottom), up: c.up };
     }
     const up = random() < 0.5, steps = up ? chart.bids : chart.asks;
     const k = Math.floor(random() * steps.length);
     return {
       x: (box.left + box.right) / 2 + (up ? -1 : 1) * ((k + random()) / steps.length) * (box.width / 2),
-      y: lerp(box.depthBottom, box.depthTop, steps[k] * between(0.7, 1)), up, start: FREEZE + between(0.06, 0.16),
+      y: lerp(box.depthBottom, box.depthTop, steps[k]), up,
     };
-  });
-  starts.sort((a, b) => a.x - b.x);
-  dots.sort((a, b) => a.x - b.x);
-  dots.forEach((d, i) => {
-    const s = starts[i];
-    Object.assign(d, { fromX: s.x, fromY: s.y, up: s.up, start: s.start, time: between(0.28, 0.36), bend: between(-40, 40) });
-  });
+  }).sort(byX);
+  return ends.map((end, i) => ({
+    x: end.x, y: end.y, fromX: starts[i].x, fromY: starts[i].y, up: starts[i].up,
+    start: TITLE + 0.12 * Math.abs((2 * i) / count - 1) + between(0, 0.1), // from the center outward
+    time: between(0.52, 0.62), bend: (starts[i].y < end.y ? 1 : -1) * box.width * between(0.03, 0.06),
+  }));
 }
 
-function dotPoint(d, u) {
-  const k = easeInOut(u);
+function piecePoint(d, u) {
+  const k = glide(u);
   return [lerp(d.fromX, d.x, k) + Math.sin(k * Math.PI) * d.bend, lerp(d.fromY, d.y, k)];
 }

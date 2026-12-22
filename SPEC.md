@@ -58,7 +58,7 @@ coldwater-terminal/
 ├── styles.css                 # dark theme, card grid, detail panel, responsive rules
 ├── js/                        # plain ES modules (<script type="module">), no build step
 │   ├── main.js                # loads data, builds tab bar from the view registry, routing
-│   ├── intro.js               # the 4-second opening intro, Canvas 2D (§13)
+│   ├── intro.js               # the 6.5-second opening intro, Canvas 2D (§13)
 │   ├── live.js                # live crypto prices over Coinbase's public WebSocket (§13)
 │   ├── data.js                # fetches market.json; helpers: getTicker(), getSection()
 │   ├── format.js              # price/%/bp/big-number formatting by type
@@ -398,12 +398,15 @@ These were documented so the first build left room for them. The heatmap, yield 
 - File: `js/live.js`, plus `updateCard()` in `components.js`, `updateSectionHead()` in `sectionView.js` and `refreshDetail()` in `detail.js`.
 
 ### Opening intro (built)
-- About 4 seconds of Canvas 2D (no library) over the dashboard, which loads underneath. Streams of cyan "water" (0–0.8s) merge into the S&P 500 line (0.8s), which breaks into candles (1.6s) with a depth chart under them (2.0s). Pieces of both fly together to spell COLDWATER TERMINAL (2.6s), and a scan line wipes it all away (3.4–4.0s).
-- **When it plays:** every time the site is opened (new tab, typed address, bookmark, clicked link), but not on a refresh or the back/forward buttons. A short script in `index.html` checks the Navigation Timing API (`performance.getEntriesByType("navigation")[0].type`) and skips on `reload` and `back_forward`. It runs before the first paint, so the dashboard doesn't flash first. `?intro` in the address always plays it, for testing. "Reduce motion" always skips it, even with `?intro`.
+- About 6.5 seconds of Canvas 2D (no library) over the dashboard, which loads underneath. Fine streams of "water" (0–1.1s) settle into the S&P 500 line (1.1s), which becomes candles (2.1s) with a depth chart under them (2.5s). Both dissolve into the name COLDWATER TERMINAL (3.5s), which comes into focus and stays sharp from 4.3s to 5.85s. Then the name clears and the dashboard fades in (5.85–6.6s).
+- **Look:** modern and quiet, not a video game. Hairlines instead of dots, a soft glow only on the brightest parts (drawn behind the picture, so green and red match the site exactly), eased motion everywhere, muted icy colors, and small low-contrast labels. No monospace, typewriter effect, cursor or scan line.
+- **Font:** Inter, like the site, requested with `document.fonts.load`. No text is drawn until it is ready. If it hasn't arrived 0.3s before the name forms, the system sans-serif is used for the whole intro, so the font never swaps.
+- **Blur:** the name's blur is prepared once as a few ready-made images, which is cheap on phones. The dashboard only comes out of a blur on wide screens; tablets and phones use opacity and scale.
+- **When it plays:** every time the site is opened (new tab, typed address, bookmark, clicked link), but not on a refresh or the back/forward buttons (leaving the page mid-intro removes it, so Back can't resume it). A short script in `index.html` checks the Navigation Timing API (`performance.getEntriesByType("navigation")[0].type`) and skips on `reload` and `back_forward`. It runs before the first paint, so the dashboard doesn't flash first. `?intro` in the address always plays it, for testing. "Reduce motion" always skips it, even with `?intro`.
 - **Skipping:** any click, tap or key. Rotating the phone or changing the window width also ends it.
-- **Real data:** the line is the S&P 500's daily closes from `market.json`. `market.json` has no daily highs or lows, so each candle is a week (5 trading days): it opens at the previous week's last close, and its high and low are the highest and lowest closes. Wide screens show 1 year, phones about 6 months. If the data isn't there by 0.8s, a fixed sample shape is drawn without the S&P 500 label or price levels. The ticker labels and the 86 / 15 counts come from `config/sections.json`.
+- **Real data:** the line is the S&P 500's daily closes from `market.json`. `market.json` has no daily highs or lows, so each candle is a week (5 trading days): it opens at the previous week's last close, and its high and low are the highest and lowest closes. Wide screens show 1 year, phones about 6 months. If the data isn't there by 1.1s, a fixed sample shape is drawn without the S&P 500 label or price levels. The ticker labels and the 86 / 15 counts come from `config/sections.json`.
 - **The depth chart is not a real order book** (there is no bid/ask data). It stacks the sizes of the S&P 500's real daily moves outward from the center, newest first: up days on the left in green, down days on the right in red.
-- **Speed:** fewer particles on tablets and phones, sharpness capped at 2x, and if frames run slow it drops the glow, then half the particles. `loadMarket()` shares one request, so the intro and `main.js` don't download the data twice.
+- **Speed:** fewer particles on tablets and phones, sharpness capped at 2x, and if frames run slow it drops the glow and the exit blur, then half the particles. `loadMarket()` shares one request, so the intro and `main.js` don't download the data twice.
 - **Safety:** any error in the intro removes it. If `intro.js` hasn't started within 3 seconds, the cover lifts by itself.
 - Files: `js/intro.js`, the script in `index.html`'s `<head>`, and the "Opening intro" block in `styles.css`.
 

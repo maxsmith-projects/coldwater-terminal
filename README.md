@@ -14,7 +14,7 @@ A live market dashboard with a real estate focus: REITs, mortgage rates, Treasur
 - **A Treasury yield curve** on the Rates & Credit tab, with last month's curve for comparison, and **top movers** (the day's 3 biggest gainers and losers) on Overall Market.
 - **A detail panel for every card:** a 1-month, 6-month or 1-year chart, plus the key stats for that type of asset (market cap, P/E, beta, fund size, day and 52-week range). Every stat has a one-line, plain-English explanation.
 - **A Deal Calculator** that underwrites one property: NOI, cap rate, mortgage payment, loan constant, cash flow and cash-on-cash return. It compares the cap rate with the **live 10-year Treasury yield** and pre-fills the loan rate with the **live 30-year mortgage rate**. It also flags negative leverage, which happens when the debt costs more per year than the property yields, so borrowing lowers the cash return.
-- **A 4-second opening intro** drawn from the real S&P 500 data with plain Canvas 2D. It plays when the site is opened, not on a refresh; any click, tap or key skips it, and it respects the "reduce motion" setting. Add `?intro` to the address to replay it.
+- **A 6.5-second opening intro** drawn from the real S&P 500 data with plain Canvas 2D. It plays when the site is opened, not on a refresh; any click, tap or key skips it, and it respects the "reduce motion" setting. Add `?intro` to the address to replay it.
 
 ![The Heatmap tab: one treemap per section, tiles sized by market cap and colored green or red by today's move](docs/screenshot-heatmap.png)
 
