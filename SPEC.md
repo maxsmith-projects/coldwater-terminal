@@ -58,6 +58,7 @@ coldwater-terminal/
 ├── styles.css                 # dark theme, card grid, detail panel, responsive rules
 ├── js/                        # plain ES modules (<script type="module">), no build step
 │   ├── main.js                # loads data, builds tab bar from the view registry, routing
+│   ├── intro.js               # the 4-second opening intro, Canvas 2D (§13)
 │   ├── live.js                # live crypto prices over Coinbase's public WebSocket (§13)
 │   ├── data.js                # fetches market.json; helpers: getTicker(), getSection()
 │   ├── format.js              # price/%/bp/big-number formatting by type
@@ -244,7 +245,7 @@ Expected size: about 200–300 KB, which is fine for one load.
 - **Text:** primary `#E6E9EF`, muted `#8A93A6`.
 - **Up** `#22C55E`, **down** `#EF4444`, **accent** (active tab, focus rings, buttons) a single cool blue `#4F8CFF`.
 - **Inter font** with `font-variant-numeric: tabular-nums` for every number.
-- Small animations only: card hover, panel slide-in (200ms), and an underline that slides to the active tab.
+- Small animations only: card hover, panel slide-in (200ms), and an underline that slides to the active tab. The one exception is the opening intro (§13).
 - The design should read as a finished product, not a template: consistent spacing (an 8px grid), no default browser styles left over, and a custom favicon.
 
 ### Responsive behavior
@@ -349,6 +350,7 @@ User accounts or watchlists · real-time prices for stocks, funds and rates (cry
 - [ ] A manual run of the GitHub Action updates `market.json`, and the site shows the new "Updated" time.
 - [ ] Looks polished at about 375px (phone) and about 1440px (laptop) widths, with no layout breaks.
 - [ ] There are no errors in the browser's developer console.
+- [ ] The opening intro (§13) plays on a new tab, a typed address, a bookmark or a clicked link; it does not play on a refresh or the back/forward buttons. `?intro` plays it even on a refresh. With "reduce motion" on it never plays. A click, tap or key skips it, and nothing of it is left on the page afterwards.
 - [ ] Phase 2 (§13): heatmap tiles are sized and colored correctly and open the detail panel; the Rates & Credit yield curve shows today's and 1-month-ago curves; the Overall Market top movers show 3 gainers and 3 losers, and each opens its detail panel.
 - [ ] The README has a screenshot, the live link, an architecture summary and run instructions.
 
@@ -394,6 +396,16 @@ These were documented so the first build left room for them. The heatmap, yield 
 - **Live markers**, shown only while prices are arriving: a small green dot on the Crypto tab label and next to Bitcoin in the market strip, and a green "Live" pill next to the Crypto section title. A coin not on the feed (Monero) gets an "Hourly" tag on its card meanwhile. There is no badge in the global header, because only crypto is live. `main.js` sets a `live-on` class on `<html>` and CSS shows or hides all of these.
 - **Reconnect:** a dropped link retries after 1s, 2s, 4s… up to 60s. A link silent for 90s is treated as dropped. **Fallback:** after 3 failed tries in a row, the hourly prices are put back until the stream returns. **Paused** while the browser tab is hidden (Page Visibility API); it reconnects when the tab is shown again.
 - File: `js/live.js`, plus `updateCard()` in `components.js`, `updateSectionHead()` in `sectionView.js` and `refreshDetail()` in `detail.js`.
+
+### Opening intro (built)
+- About 4 seconds of Canvas 2D (no library) over the dashboard, which loads underneath. Streams of cyan "water" (0–0.8s) merge into the S&P 500 line (0.8s), which breaks into candles (1.6s) with a depth chart under them (2.0s). Pieces of both fly together to spell COLDWATER TERMINAL (2.6s), and a scan line wipes it all away (3.4–4.0s).
+- **When it plays:** every time the site is opened (new tab, typed address, bookmark, clicked link), but not on a refresh or the back/forward buttons. A short script in `index.html` checks the Navigation Timing API (`performance.getEntriesByType("navigation")[0].type`) and skips on `reload` and `back_forward`. It runs before the first paint, so the dashboard doesn't flash first. `?intro` in the address always plays it, for testing. "Reduce motion" always skips it, even with `?intro`.
+- **Skipping:** any click, tap or key. Rotating the phone or changing the window width also ends it.
+- **Real data:** the line is the S&P 500's daily closes from `market.json`. `market.json` has no daily highs or lows, so each candle is a week (5 trading days): it opens at the previous week's last close, and its high and low are the highest and lowest closes. Wide screens show 1 year, phones about 6 months. If the data isn't there by 0.8s, a fixed sample shape is drawn without the S&P 500 label or price levels. The ticker labels and the 86 / 15 counts come from `config/sections.json`.
+- **The depth chart is not a real order book** (there is no bid/ask data). It stacks the sizes of the S&P 500's real daily moves outward from the center, newest first: up days on the left in green, down days on the right in red.
+- **Speed:** fewer particles on tablets and phones, sharpness capped at 2x, and if frames run slow it drops the glow, then half the particles. `loadMarket()` shares one request, so the intro and `main.js` don't download the data twice.
+- **Safety:** any error in the intro removes it. If `intro.js` hasn't started within 3 seconds, the cover lifts by itself.
+- Files: `js/intro.js`, the script in `index.html`'s `<head>`, and the "Opening intro" block in `styles.css`.
 
 ### Compare view
 - Pick two tickers and overlay them on one chart, both rebased to 100 at the start of the range so different price levels compare fairly. It uses the same 1M/6M/1Y toggle.

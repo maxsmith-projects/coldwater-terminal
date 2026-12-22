@@ -11,6 +11,24 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // Decides before the first paint whether the opening intro (js/intro.js) plays, so the
+    // dashboard never flashes first. It plays every time the site is opened, but not on a
+    // refresh or the back/forward buttons. ?intro always plays it; reduced motion never does.
+    (function () {
+      var how = (performance.getEntriesByType("navigation")[0] || {}).type;
+      var forced = new URLSearchParams(location.search).has("intro");
+      if (!forced && (how === "reload" || how === "back_forward")) return;
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      var root = document.documentElement;
+      root.classList.add("intro-on");
+      // Safety net: if intro.js hasn't started in 3 seconds, show the dashboard.
+      setTimeout(function () {
+        if (!document.querySelector(".intro")) root.classList.remove("intro-on");
+      }, 3000);
+    })();
+  </script>
+  <script type="module" src="js/intro.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" integrity="sha384-15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE" crossorigin="anonymous"></script>
   <script type="module" src="js/main.js"></script>
 </head>
