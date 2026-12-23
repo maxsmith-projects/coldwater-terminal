@@ -189,7 +189,7 @@ function play(stage) {
       frameTimes.length = 0;
     }
     if (quality < 2) glowLevel = Math.max(0, glowLevel - ms / 200);
-    stage?.setQuality(quality);
+    if (freeze === null) stage?.setQuality(quality);
   }
 
   function remove() {
@@ -258,7 +258,7 @@ function play(stage) {
 
   // The 3D version: the stage draws the picture, and the name and facts go on top.
   function draw3D() {
-    stage.setData(getMarket());
+    stage.setData(getMarket(), freeze === null ? t : 0);
     stage.render(t);
     if (!font && t >= TITLE - 0.3) font = SYSTEM_FONT;
     if (font && !title) title = makeTitle(W, H, dpr, small, font);

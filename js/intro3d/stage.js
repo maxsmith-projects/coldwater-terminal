@@ -5,9 +5,11 @@
 import { THREE, curve, screenPass } from "./shared.js";
 import { ramp, smooth, expoOut } from "../intro.js";
 import { createStorm, lightning } from "./storm.js";
+import { createCity } from "./city.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
-const TIMES = { TITLE: 2.0, READY: 2.8, EXIT: 4.8, END: 5.6 };
+const TIMES = { TITLE: 5.0, READY: 5.8, EXIT: 7.8, END: 8.6 };
+const CITY = 1.55; // when the first of the city can be seen through the clouds
 
 // ---------- The camera: one unbroken move ----------
 // The droplet falls to the point (0, 0, 0), on Wall Street at Broad Street. The camera's
@@ -29,6 +31,12 @@ const drop = {
   y: curve([[0, 0.53], [0.8, 0.52], [1.4, 0.47], [2, 0.5], [5, 0.46]]),
   size: curve([[0.05, 0], [0.55, 0.135], [1.0, 0.165], [1.6, 0.15], [2.4, 0.12], [5, 0.09]]),
 };
+
+function place(camera, t) {
+  camera.position.set(path.east(t), path.height(t), path.south(t));
+  camera.rotation.set(path.pitch(t) * Math.PI / 180, (90 + path.yaw(t)) * Math.PI / 180, 0);
+  camera.updateMatrixWorld();
+}
 
 export async function createStage({ W, H, forced }) {
   const small = W < 640;
@@ -70,12 +78,12 @@ export async function createStage({ W, H, forced }) {
 
   const u = {
     picture: { value: picture.texture }, soft: { value: soft[1].texture }, glow: { value: glow[1].texture },
-    size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 },
+    size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 }, rush: { value: 0 },
     drop: { value: new THREE.Vector3() }, shape: { value: new THREE.Vector3() }, flashAt: { value: new THREE.Vector2(0.36, 0.62) },
   };
   const final = screenPass(/* glsl */ `
-    uniform sampler2D picture, soft, glow; uniform vec2 size, flashAt; uniform float t, flash, finish, dim; uniform vec3 drop, shape;
-    vec3 world(vec2 uv) { return texture2D(picture, uv).rgb + texture2D(glow, uv).rgb * vec3(0.3, 0.5, 0.6) * finish; }
+    uniform sampler2D picture, soft, glow; uniform vec2 size, flashAt; uniform float t, flash, finish, dim, rush; uniform vec3 drop, shape;
+    vec3 world(vec2 uv) { return texture2D(picture, uv).rgb + texture2D(glow, uv).rgb * vec3(0.42, 0.62, 0.72) * finish; }
 
     // The droplet is a real lens: each point inside it shows the scene behind, upside
     // down and squeezed, with a little color separation at the rim.
@@ -106,7 +114,14 @@ export async function createStage({ W, H, forced }) {
       return mix(c + halo, inside, smoothstep(1.0 + aa, 1.0 - aa, r));
     }
     void main() {
-      vec3 c = droplet(world(vUv));
+      vec3 c = world(vUv);
+      vec2 out2 = vUv - drop.xy / size; float edge = smoothstep(0.12, 0.62, length(out2)) * rush;
+      if (edge > 0.01) { // motion blur: during the dive, the edges of the picture streak outward
+        float n = hash2(gl_FragCoord.xy);
+        for (int i = 1; i < 7; i++) c += world(vUv - out2 * edge * 0.17 * (float(i) - n) / 6.0);
+        c /= 7.0;
+      }
+      c = droplet(c);
       vec2 v = vUv - 0.5;
       c *= 1.0 - 0.75 * smoothstep(0.25, 0.95, dot(v, v) * 2.2);          // darker corners
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -119,27 +134,42 @@ export async function createStage({ W, H, forced }) {
     }`, u);
   const finalScene = new THREE.Scene().add(final);
 
-  const storm = createStorm(renderer, W, H, dpr, small);
+  const storm = createStorm(renderer, W, H, dpr, small), city = createCity(renderer, W, H, dpr, small);
+  let given = false, late = 0, lastLook = 0;
 
   const stage = {
-    canvas, times: TIMES, ready: true, failed: false,
-    pace: () => 1,
-    setData() {},
+    canvas, times: TIMES, ready: false, failed: false,
+    // How fast the clock may run. If the city isn't ready when we reach it, slow down and
+    // wait inside the clouds; after a second of that, give up and show the dashboard.
+    pace(t) {
+      const now = performance.now(), waited = now - lastLook;
+      lastLook = now;
+      if (stage.ready || t < CITY - 0.4) return 1;
+      if ((late += Math.min(waited, 50)) > 1000) stage.failed = true;
+      return Math.max(0, (CITY - t) / 0.4);
+    },
+    // The real market data, once, and only while the city is still out of sight.
+    setData(market, t) {
+      if (given || !market || (t >= CITY && stage.ready)) return;
+      given = true;
+      city.build(market);
+    },
     setQuality(q) { if (q < 2) u.finish.value = 0; },
     render(t) {
-      camera.position.set(path.east(t), path.height(t), path.south(t));
-      camera.rotation.set(path.pitch(t) * Math.PI / 180, (90 + path.yaw(t)) * Math.PI / 180, 0);
-      camera.updateMatrixWorld();
+      place(camera, t);
 
       if (storm.visible(t)) storm.update(t, camera);
+      const showCity = city.visible(t) && stage.ready;
+      if (showCity) city.update(t, camera, (path.height(t - 0.02) - path.height(t + 0.02)) / 0.04);
       renderer.setRenderTarget(picture);
       renderer.clear();
+      if (showCity) renderer.render(city.scene, camera);
       if (storm.visible(t)) renderer.render(storm.scene, camera);
 
       if (u.finish.value > 0) {
         blurInto(soft[0], picture, 1, 0);
         blurInto(soft[1], soft[0], 0, 1);
-        blurInto(glow[0], soft[1], 0.6, 0, 0.32); // only what is bright, then wider and wider
+        blurInto(glow[0], soft[1], 0.6, 0, 0.2); // only what is bright, then wider and wider
         blurInto(glow[1], glow[0], 0, 0.8);
         for (const r of [1, 1.3]) { blurInto(glow[0], glow[1], r, 0); blurInto(glow[1], glow[0], 0, r); }
       }
@@ -150,13 +180,16 @@ export async function createStage({ W, H, forced }) {
       u.shape.value.set(0.16 * wobble * Math.cos(born * 13) - 0.035 * smooth(ramp(t, 1.0, 1.7)), 0.07 * wobble * Math.sin(born * 17), 0.05 * smooth(ramp(t, 1.0, 1.6)));
       u.t.value = t;
       u.flash.value = lightning(t);
+      u.rush.value = u.finish.value * smooth(ramp(t, 3.0, 4.1)) * (1 - smooth(ramp(t, 4.65, 5)));
       u.dim.value = 0.75 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
       renderer.setRenderTarget(null);
       renderer.render(finalScene, camera);
     },
     dispose() {
+      stage.gone = true;
       canvas.removeEventListener("webglcontextlost", lost);
       storm.dispose();
+      city.dispose();
       for (const x of [picture, ...soft, ...glow, blur.material, final.material]) x.dispose();
       renderer.dispose();
       renderer.forceContextLoss(); // hand the graphics memory back right away
@@ -170,7 +203,24 @@ export async function createStage({ W, H, forced }) {
     stage.dispose();
     return null;
   }
+  // The city prepares while the storm plays, so nobody waits for it on a blank cover.
+  renderer.compileAsync(city.scene, camera).then(rehearse).catch(() => { stage.failed = true; });
   return stage;
+
+  // Draws the city's two kinds of view once, unseen (the next frame wipes it), so the
+  // graphics chip has everything ready and its first real frame doesn't stutter.
+  async function rehearse() {
+    const eye = camera.clone();
+    for (const t of [2, 4.6]) {
+      await new Promise(requestAnimationFrame);
+      if (stage.gone) return;
+      place(eye, t);
+      city.update(t, eye, 0);
+      renderer.setRenderTarget(picture);
+      renderer.render(city.scene, eye);
+    }
+    stage.ready = true;
+  }
 
   // Draws a heavy moment a few times and returns the typical time, in ms.
   function speedTest() {

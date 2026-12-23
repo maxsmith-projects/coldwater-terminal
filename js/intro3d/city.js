@@ -1,0 +1,503 @@
+// Scene 2: Lower Manhattan. x runs east, z runs south, y is up. Wall Street is the line
+// z = 0, from Trinity Church at its head (x = -190) down to the East River, and the
+// droplet lands on it at (0, 0, 0). It's a compressed, stylized map, not a survey.
+//
+// Real data: 15 districts are the site's 15 sections, tinted by how many of their tickers
+// are up or down. Each ticker also gets its own tower near Wall Street: tinted by its
+// change, a little taller for a bigger market value, with its name on the roof.
+
+import { THREE, COMMON, UP, DOWN, screenPass } from "./shared.js";
+import { ramp, smooth } from "../intro.js";
+import { formatChange, displaySymbol } from "../format.js";
+
+const BX = 70, BZ = 58;                 // size of a street block
+const WTC = [-318, -290];               // One World Trade Center
+const CHURCH = -190;
+// Friendlier rooftop names for a few symbols people wouldn't recognize.
+const NAMES = { "^GSPC": "S&P 500", "^DJI": "Dow", "^IXIC": "Nasdaq", "^RUT": "Russell", "^IRX": "3M", DGS2: "2Y", "^FVX": "5Y", "^TNX": "10Y", "^TYX": "30Y", T10Y2Y: "2s10s", HOUST: "Starts", PERMIT: "Permits" };
+const signOf = (t) => ({ up: 1, down: -1 })[formatChange(t).dir] ?? 0; // the same up/down the site's cards show
+
+// The shoreline: west (Hudson) and east (East River) edges for any z. North is negative z.
+// The same formulas are in the ground shader below.
+const shore = (z) => {
+  const s = Math.sqrt(Math.max(0, 1 - (Math.max(0, z) / 440) ** 2)), n = Math.max(0, -z);
+  return [-60 - 390 * s - 0.05 * n, -60 + 480 * s + 0.4 * n];
+};
+// Streets away from Wall Street bend a little, so the map isn't a chessboard.
+const bend = (z) => 62 * Math.sin(Math.max(Math.abs(z) - 60, 0) * 0.0042) * Math.sign(z);
+
+const PLACE = /* glsl */ `
+  uniform vec3 eye;
+  vec3 skyAt(vec3 dir) { return mix(TEAL * 0.75 + ICE * 0.045, NAVY * 0.3, smoothstep(-0.02, 0.55, dir.y)); }
+  // Haze: thicker near the ground and with distance, and it ends in the sky's own color.
+  vec3 haze(vec3 c, vec3 p) {
+    float d = distance(p, eye), low = exp(-max(p.y, 0.0) / 190.0);
+    float f = 1.0 - exp(-pow(d * (0.00024 + 0.0003 * low), 1.35));
+    return mix(c, skyAt(vec3(0.0, 0.03, 0.0)) * (0.55 + 0.45 * low), f);
+  }
+`;
+
+const FACADE = /* glsl */ `
+  varying vec3 vWorld, vNormal, vTint; varying vec2 vUv; varying vec3 vSize; varying vec4 vInfo;
+  // One layer of windows. When windows get smaller than a pixel, bigger groups of them
+  // take over, so distant towers sparkle instead of flickering.
+  vec3 windows(vec2 uv, vec2 cell, float seed, float lit, float close) {
+    vec2 g = uv / cell, id = floor(g), f = fract(g), aa = clamp(fwidth(g), 0.015, 0.6);
+    float run = noise2(vec2(id.x * 0.22 + seed, id.y * 7.0)), pick = hash2(id + seed * 17.0); // lit offices come in runs along a floor
+    float on = step(1.0 - lit * (0.15 + 1.7 * run), pick);
+    vec2 gap = vec2(0.17, 0.2), m = smoothstep(gap - aa * 0.5, gap + aa * 0.5, f) * smoothstep(gap - aa * 0.5, gap + aa * 0.5, 1.0 - f);
+    float hole = m.x * m.y, bar = 1.0 - close * 0.8 * (1.0 - smoothstep(0.02, 0.02 + aa.x, abs(f.x - 0.5)));
+    // Up close, a room: a bright ceiling, a darker floor, and blinds pulled to different heights.
+    float room = mix(0.75, 0.16 + 1.0 * smoothstep(0.25, 0.85, f.y) * (0.75 + 0.5 * noise2(f * vec2(5.0, 2.0) + id * 9.0)), close);
+    room *= mix(1.0, mix(0.35, 1.0, step(f.y, 0.45 + 0.6 * hash2(id + 5.0))), close);
+    vec3 light = mix(ICE * 0.85, mix(ICE, FROST, 0.72) * 1.15, hash2(id + 31.0));
+    light = mix(light, vTint * 1.1 + 0.05, step(1.0 - 0.1 * vInfo.z, hash2(id + 77.0)));         // a few windows carry the data's color
+    return light * on * hole * bar * room * (0.25 + 0.9 * hash2(id * 1.7 + seed));
+  }
+  void main() {
+    float seed = vInfo.x, lit = vInfo.y, d = distance(eye, vWorld), core = exp(-dot(vWorld.xz, vWorld.xz) / 160000.0);
+    vec3 c = NAVY * 0.05;
+    if (vNormal.y > 0.5) {
+      vec2 e = min(vUv, vSize.xz - vUv);
+      float w = max(0.3, fwidth(vUv.x) * 1.1), plant = step(0.62, noise2(floor(vUv / 5.0) + seed)); // rooftop machinery
+      c += (ICE * 0.14 + vTint * 0.3 * vInfo.z) * (1.0 - smoothstep(0.0, w * 1.4, min(e.x, e.y))) * vInfo.w;
+      c += TEAL * (0.05 + 0.14 * plant) + (ICE * 0.10 + TEAL * 0.3) * core * exp(-vWorld.y / 60.0);
+      vec2 g = fract(vUv / 13.0) - 0.5; float w2 = max(0.5, fwidth(vUv.x) * 0.9);
+      c += FROST * 0.9 * step(0.8, hash2(floor(vUv / 13.0) + seed)) * (1.0 - smoothstep(0.0, w2, length(g * 13.0)));  // a few roof lights
+    } else {
+      float px = max(fwidth(vUv.x) / 1.75, fwidth(vUv.y) / 3.5), lod = max(0.0, log2(px * 1.7 + 1e-4)), l0 = floor(lod);
+      vec2 cell = vec2(1.75, 3.5); float close = 1.0 - smoothstep(0.05, 0.22, px);
+      vec3 light = mix(windows(vUv, cell * exp2(l0), seed + l0, lit, close), windows(vUv, cell * exp2(l0 + 1.0), seed + l0 + 1.0, lit, close), lod - l0);
+      c += light * (1.0 + 0.95 * lod) * mix(0.18, 1.0, smoothstep(8.0, 70.0, d));               // never a glaring pane right by the lens
+      // Stone piers between the window columns, catching light from the street far below.
+      float bay = abs(fract(vUv.x / 7.0) - 0.5) * 7.0, soften = fwidth(vUv.x), pier = smoothstep(3.22 - soften, 3.22 + soften, bay) * close;
+      float street = exp(-vWorld.y / 15.0), high = exp(-vWorld.y / 60.0);
+      float lines = abs(fract(vUv.y / 3.5) - 0.06) * 3.5, soft2 = fwidth(vUv.y), wide = smoothstep(120.0, 420.0, eye.y);
+      float grain = 0.7 + 0.6 * noise2(vUv * vec2(2.2, 0.35) + seed) * close;                     // weathered stone
+      c += (TEAL * 0.55 + ICE * 0.14) * street * (0.25 + 0.55 * pier) * grain * (1.0 + 2.6 * wide * core) + TEAL * 0.12 * high * (0.35 + pier) * grain;
+      c += ICE * 0.03 * close * (1.0 - smoothstep(0.09 - soft2, 0.09 + soft2, lines));   // floor lines
+      // Fine lit corners, and a crown that glows softly in the building's data color.
+      float w = max(0.12, fwidth(vUv.x) * 1.0), side = min(vUv.x, vSize.x - vUv.x);
+      c += ICE * 0.3 * (1.0 - smoothstep(0.0, w * 1.5, side)) * clamp(0.35 / w, 0.0, 1.0);
+      c += (vTint * 0.17 * vInfo.z + ICE * 0.05) * vInfo.w * exp(-(vSize.y - vUv.y) / 5.0) * mix(0.3, 1.0, smoothstep(60.0, 260.0, d));
+      c += NAVY * 0.10 * max(0.0, dot(vNormal, normalize(vec3(0.5, 0.2, 0.6))));                 // a little moonlight, for shape
+    }
+    gl_FragColor = vec4(haze(c, vWorld), 1.0);
+  }
+`;
+
+export function createCity(renderer, W, H, dpr, small) {
+  const eye = { value: new THREE.Vector3() }, time = { value: 0 };
+  const scene = new THREE.Scene(), mirrored = new THREE.Scene(); // mirrored: what the wet street reflects
+  const solid = new THREE.Group();
+  const trash = [];
+  const material = (vertexShader, fragmentShader, uniforms = {}, options = {}) => {
+    const m = new THREE.ShaderMaterial({ vertexShader, fragmentShader: COMMON + PLACE + fragmentShader, uniforms: { eye, time, ...uniforms }, ...options });
+    trash.push(m);
+    return m;
+  };
+  const add = (geometry, mat, parent = solid, order = 0) => {
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    trash.push(geometry);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // ---------- Sky ----------
+  const unproject = { value: new THREE.Matrix4() };
+  const sky = screenPass(PLACE + /* glsl */ `uniform mat4 unproject; uniform float time;
+    void main() {
+      vec4 far = unproject * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 dir = normalize(far.xyz / far.w - eye);
+      vec3 c = skyAt(dir);
+      if (dir.y > 0.0) { vec2 p = dir.xz / (dir.y + 0.12); c *= 0.7 + 0.6 * (0.6 * noise2(p * 1.6 + time * 0.05) + 0.4 * noise2(p * 4.1)); } // underside of the storm
+      gl_FragColor = vec4(c, 1.0);
+    }`, { unproject, eye, time });
+  sky.renderOrder = -10;
+  trash.push(sky.material);
+
+  // ---------- Buildings: one box, drawn many times ----------
+  const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute("position", box.getAttribute("position"));
+  geometry.setAttribute("normal", box.getAttribute("normal"));
+  // Leave out the underside (the fourth face), or the street's mirror camera would only see that.
+  geometry.setIndex([...box.index.array].filter((_, i) => i < 18 || i >= 24));
+  const buildings = material(/* glsl */ `
+    attribute vec3 at, size, tint; attribute vec4 info;
+    varying vec3 vWorld, vNormal, vTint, vSize; varying vec2 vUv; varying vec4 vInfo;
+    void main() {
+      vec3 p = position * size, corner = p + vec3(size.x, 0.0, size.z) * 0.5;
+      vWorld = at + p; vNormal = normal; vTint = tint; vInfo = info;
+      vUv = abs(normal.y) > 0.5 ? corner.xz : vec2(abs(normal.x) > 0.5 ? corner.z : corner.x, p.y);
+      vSize = abs(normal.x) > 0.5 ? vec3(size.z, size.y, size.x) : size;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    }`, FACADE);
+  add(geometry, buildings);
+
+  // ---------- Landmarks: Trinity Church, the columned facade, One World Trade ----------
+  // `lamp`: where a floodlight sits (height), how far it reaches, how strong it is.
+  const parts = { position: [], normal: [], lamp: [] };
+  const put = (g, x, y, z, lamp, turn = 0) => {
+    const part = (g.index ? g.toNonIndexed() : g).rotateY(turn).translate(x, y, z), n = part.getAttribute("position").count;
+    parts.position.push(...part.getAttribute("position").array);
+    parts.normal.push(...part.getAttribute("normal").array);
+    for (let i = 0; i < n; i++) parts.lamp.push(...lamp);
+  };
+  const block = (w, h, d, x, y, z, lamp) => put(new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, lamp);
+  const spike = (r, h, x, y, z, sides, lamp) => put(new THREE.ConeGeometry(r, h, sides).toNonIndexed(), x, y + h / 2, z, lamp, Math.PI / sides);
+  // Trinity: a square tower with buttresses and corner pinnacles, an octagonal spire, a low nave.
+  const T = CHURCH, low = [0, 26, 4.2], high = [38, 40, 5.0];
+  block(13, 44, 13, T, 0, 0, low);
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    block(3, 41, 3, T + sx * 6.6, 0, sz * 6.6, low);
+    spike(2, 12, T + sx * 6.6, 41, sz * 6.6, 4, high);
+  }
+  spike(6.4, 48, T, 44, 0, 8, high);
+  block(0.5, 5, 0.5, T, 91, 0, high); block(0.5, 0.5, 2.6, T, 93.4, 0, high);
+  block(46, 17, 22, T - 29, 0, 0, [0, 14, 0.7]);
+  block(0.6, 9, 2.6, T + 6.4, 17, 0, [0, 1, 9]); spike(1.8, 4, T + 5.6, 26, 0, 4, [0, 1, 9]); // its tall window
+  // The facade: steps, six tall columns, a deep beam and a triangular pediment, facing the street.
+  const F = -35, front = 10.5, warm = [7, 13, 3.4];
+  block(56, 7, 26, F, 0, front + 13.5, [0, 3, 0.8]);
+  for (let i = 0; i < 5; i++) block(48, 1.3 * (i + 1), 4.2 - i * 0.8, F, 0, front - 2.1 + i * 0.4, [0, 5, 0.9]);
+  block(56, 30, 20, F, 7, front + 16, [7, 24, 0.55]);
+  for (let i = 0; i < 6; i++) {
+    const x = F - 22.5 + i * 9;
+    put(new THREE.CylinderGeometry(1.45, 1.7, 22, 28), x, 19, front + 2.6, warm);
+    block(4.2, 1.2, 4.2, x, 7, front + 2.6, warm); block(4.2, 1.4, 4.2, x, 29.6, front + 2.6, [26, 5, 2.4]);
+  }
+  block(56, 5, 8, F, 31, front + 4.4, [30, 6, 1.7]);
+  const gable = new THREE.Shape([[-28, 0], [28, 0], [0, 10.5]].map(([x, y]) => new THREE.Vector2(x, y)));
+  put(new THREE.ExtrudeGeometry(gable, { depth: 7, bevelEnabled: false }), F, 36, front + 0.9, [36, 7, 2.0]);
+  const stone = new THREE.BufferGeometry();
+  for (const [name, values] of Object.entries(parts)) stone.setAttribute(name, new THREE.Float32BufferAttribute(values, 3));
+  add(stone, material(/* glsl */ `
+    attribute vec3 lamp; varying vec3 vWorld, vNormal, vLamp;
+    void main() { vWorld = position; vNormal = normal; vLamp = lamp; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+    varying vec3 vWorld, vNormal, vLamp;
+    void main() {
+      vec3 n = normalize(vNormal), toEye = normalize(eye - vWorld);
+      float up = max(0.0, vWorld.y - vLamp.x), flood = exp(-up / vLamp.y) * vLamp.z;
+      float facing = 0.1 + 0.9 * max(0.0, dot(n, normalize(vec3(0.34, -0.25, -0.9)))); // floodlights stand in the street
+      float flute = 1.0 - 0.6 * step(0.02, abs(n.x * n.z)) * step(abs(n.y), 0.2) * (0.5 + 0.5 * cos(atan(n.z, n.x + 1e-4) * 20.0)); // grooves in the columns
+      vec2 brick = vec2(vWorld.x + vWorld.z + step(0.5, fract(vWorld.y / 3.0)) * 1.3, vWorld.y) / vec2(2.6, 1.5);
+      float grain = 0.86 + 0.14 * hash2(floor(brick)) + 0.1 * noise2(brick * 3.0) - 0.16 * step(0.955, max(fract(brick.x) * 0.98, fract(brick.y)));
+      vec3 c = mix(ICE, FROST, 0.35) * flood * facing * flute * grain * 0.32 + NAVY * 0.12 * grain;
+      c += ICE * 0.10 * pow(1.0 - max(0.0, dot(n, toEye)), 3.0) * (0.3 + flood * 0.3);
+      c += mix(ICE, FROST, 0.6) * step(9.0, vLamp.z) * 0.75;                             // the church's window
+      gl_FragColor = vec4(haze(c, vWorld), 1.0);
+    }`));
+
+  // Floodlit mist behind the church, so the spire stands out at the end of the street.
+  add(new THREE.PlaneGeometry(190, 230).rotateY(Math.PI / 2).translate(T - 62, 58, 0), material(`varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, `varying vec2 vUv;
+    void main() { vec2 p = (vUv - vec2(0.5, 0.36)) * vec2(2.0, 1.7); float g = max(0.0, 1.0 - length(p)); gl_FragColor = vec4((ICE * 0.3 + TEAL * 0.5) * g * g * smoothstep(420.0, 160.0, eye.y), 1.0); }`,
+  {}, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), solid, 4);
+
+  // One World Trade: a square base that twists into a square turned 45 degrees, so its
+  // sides are eight tall triangles. `edge` lets the shader light up the real edges.
+  const tower = { position: [], edge: [] }, b = 23, top = 330, r = 16.3 * Math.SQRT2;
+  const base = [[-b, -b], [b, -b], [b, b], [-b, b]], roof = [[0, -r], [r, 0], [0, r], [-r, 0]];
+  const tri = (...points) => points.forEach((p, i) => { tower.position.push(p[0] + WTC[0], p[1], p[2] + WTC[1]); tower.edge.push(+(i === 0), +(i === 1), +(i === 2)); });
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, at = ([x, z], y) => [x, y, z];
+    tri(at(base[j], 30), at(base[i], 30), at(roof[i], top));
+    tri(at(roof[i], top), at(roof[j], top), at(base[j], 30));
+    tri(at(base[j], 0), at(base[i], 0), at(base[i], 30)); tri(at(base[i], 30), at(base[j], 30), at(base[j], 0));
+  }
+  const glass = new THREE.BufferGeometry();
+  glass.setAttribute("position", new THREE.Float32BufferAttribute(tower.position, 3));
+  glass.setAttribute("edge", new THREE.Float32BufferAttribute(tower.edge, 3));
+  add(glass, material(/* glsl */ `attribute vec3 edge; varying vec3 vWorld, vEdge;
+    void main() { vWorld = position; vEdge = edge; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+    varying vec3 vWorld, vEdge;
+    void main() {
+      vec3 e = vEdge / max(fwidth(vEdge), 1e-5);
+      float line = 1.0 - smoothstep(0.6, 2.2, min(e.x, min(e.y, e.z)));
+      vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+      float floors = 0.5 + 0.5 * hash2(vec2(floor(vWorld.y / 5.0), floor(dot(vWorld.xz, vec2(0.21, 0.17)))));
+      vec2 pane = floor(vec2(dot(vWorld.xz, vec2(0.7, 0.7)) / 3.0, vWorld.y / 5.0));
+      vec3 c = mix(TEAL * 0.35, ICE * 0.5, 0.5 + 0.5 * n.x) * floors * (0.3 + 0.9 * vWorld.y / 330.0) + ICE * line * 0.45;
+      c += FROST * 0.55 * step(0.72, hash2(pane));
+      c += FROST * 1.2 * exp(-abs(vWorld.y - 326.0) / 3.0);
+      gl_FragColor = vec4(haze(c, vWorld), 1.0);
+    }`, {}, { side: THREE.DoubleSide }));
+
+  // ---------- Points of light: far shores, the Brooklyn Bridge, street lamps, the tower's mast ----------
+  const lights = [], rnd = generator(11);
+  for (let i = 0; i < (small ? 500 : 1300); i++) {
+    const z = -1500 + rnd() * 2700, west = rnd() < 0.45;
+    lights.push(west ? -1050 - rnd() ** 2 * 900 : shore(z)[1] + 420 + rnd() ** 2 * 1000, 4 + rnd() ** 3 * 70, z, 5, 0.25 + 0.5 * rnd());
+  }
+  for (let i = 0; i <= 90; i++) { // the bridge's deck, and its cables hanging between two towers
+    const k = i / 90, x = 470 + k * 520, z = -240 + k * 150, u = (k - 0.22) / 0.56, sag = u > 0 && u < 1 ? 58 * (2 * u - 1) ** 2 + 6 : Math.max(0, 64 - (u <= 0 ? -u : u - 1) * 150);
+    lights.push(x, 24, z, 2.6, 0.9, x, 26 + sag, z, 2, 0.6);
+  }
+  for (let y = 334; y < 424; y += 6) lights.push(WTC[0], y, WTC[1], 3.4, 1.1);
+  for (let x = -130; x < 420; x += 19) for (const side of [-1, 1]) if (Math.abs(x) > 8) lights.push(x, 5.4, side * 7.4, 0.8, 2.6);
+  const dots = new THREE.BufferGeometry(), dotData = new THREE.InterleavedBuffer(new Float32Array(lights), 5);
+  dots.setAttribute("position", new THREE.InterleavedBufferAttribute(dotData, 3, 0));
+  dots.setAttribute("look", new THREE.InterleavedBufferAttribute(dotData, 2, 3));
+  const lamps = new THREE.Points(dots, material(/* glsl */ `attribute vec2 look; uniform float scale; varying vec3 vWorld; varying float power;
+    void main() {
+      vWorld = position; vec4 p = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p;
+      float size = look.x * scale / max(1.0, -p.z); gl_PointSize = clamp(size, 1.6, 90.0); power = look.y * min(1.0, size / 1.6 + 0.25);
+    }`, /* glsl */ `varying vec3 vWorld; varying float power;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0, glow = exp(-d * d * 7.0) - 0.001;
+      if (d > 1.0) discard;
+      gl_FragColor = vec4(mix(ICE, FROST, 0.5) * glow * power * exp(-distance(vWorld, eye) / 1500.0), 1.0);
+    }`, { scale: { value: 1 } }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  lamps.frustumCulled = false;
+  lamps.renderOrder = 5;
+  trash.push(dots);
+  solid.add(lamps);
+
+  // ---------- The flag, on a pole over the street ----------
+  add(new THREE.PlaneGeometry(1, 1, 36, 20), material(/* glsl */ `uniform float time; varying vec2 vUv; varying vec3 vWorld; varying float fold;
+    void main() {
+      vUv = uv;
+      float free = 1.0 - uv.y, wave = sin(uv.x * 5.0 + free * 3.0 - time * 3.4) * 0.6 + sin(uv.x * 9.0 - time * 4.6 + free * 2.0) * 0.25;
+      fold = cos(uv.x * 5.0 + free * 3.0 - time * 3.4);
+      vWorld = vec3(-24.0 + wave * (0.25 + free * 1.3), 9.0 + uv.y * 13.0 + (0.5 - uv.x) * 1.0, 9.6 - uv.x * 7.6);
+      gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    }`, /* glsl */ `varying vec2 vUv; varying vec3 vWorld; varying float fold;
+    void main() {
+      // Hung from above, so the stripes run downward and the blue field is at the top left.
+      vec2 p = vUv; float stripe = step(0.5, fract(p.x * 6.5));
+      vec3 c = mix(vec3(0.2, 0.03, 0.045), vec3(0.4, 0.46, 0.5), stripe);        // muted, so the red never reads as "down"
+      if (p.x < 0.538 && p.y > 0.6) {
+        vec2 g = vec2(p.x / 0.538 * 5.0, (p.y - 0.6) / 0.4 * 6.0); g.x += 0.5 * mod(floor(g.y), 2.0);
+        c = mix(vec3(0.012, 0.03, 0.09), vec3(0.45, 0.52, 0.56), 1.0 - smoothstep(0.1, 0.2, length(fract(g) - 0.5)));
+      }
+      c *= (0.55 + 0.3 * fold) * (0.3 + 0.6 * (1.0 - p.y));
+      gl_FragColor = vec4(haze(c * 1.05, vWorld), 1.0);
+    }`, {}, { side: THREE.DoubleSide }));
+
+  // ---------- Ground: rivers, streets, and Wall Street's wet surface ----------
+  const reflection = new THREE.WebGLRenderTarget(Math.ceil(W * dpr / 3), Math.ceil(H * dpr / 3), { type: THREE.HalfFloatType });
+  trash.push(reflection);
+  const wet = { value: 0 }, screen = { value: new THREE.Vector2(W * dpr, H * dpr) };
+  add(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), material(/* glsl */ `varying vec3 vWorld;
+    void main() { vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+    uniform sampler2D mirror; uniform vec2 screen; uniform float wet, time; varying vec3 vWorld;
+    float street(float v, float size, float halfWidth) { float d = abs(fract(v / size + 0.5) - 0.5) * size, w = fwidth(v); return (1.0 - smoothstep(halfWidth - w, halfWidth + w, d)) * min(1.0, halfWidth * 1.6 / w); }
+    void main() {
+      vec2 p = vWorld.xz; float south = max(p.y, 0.0), north = max(-p.y, 0.0), s = sqrt(max(0.0, 1.0 - pow(south / 440.0, 2.0)));
+      float inside = p.y > 440.0 ? -200.0 : min(p.x + 60.0 + 390.0 * s + 0.05 * north, -60.0 + 480.0 * s + 0.4 * north - p.x); // distance in from the shore
+      vec3 dir = normalize(vWorld - eye), c;
+      if (inside < 0.0) {
+        // Rivers: almost black, catching long broken streaks of the city's light near the shore.
+        float ripple = noise2(p * vec2(0.035, 0.35)) * noise2(p * vec2(0.11, 0.9) + time * 0.6);
+        c = mix(NAVY * 0.16, skyAt(reflect(dir, vec3(0, 1, 0))) * 0.7, 0.12 + 0.5 * pow(1.0 - abs(dir.y), 4.0));
+        c += (ICE * 0.5 + TEAL) * ripple * exp(inside / 95.0) * 0.6;
+        c += ICE * 0.35 * exp(-abs(inside) / 5.0);                                                  // the lit waterfront
+      } else {
+        float a = max(abs(p.y) - 60.0, 0.0), gx = p.x - 62.0 * sin(a * 0.0042) * sign(p.y);
+        float roads = max(street(gx, ${BX}.0, 6.0), street(p.y, ${BZ}.0, 6.0));
+        float traffic = 0.45 + 0.9 * noise2(vec2(gx, p.y) * 0.07 + vec2(time * 1.2, -time));
+        float core = exp(-dot(p, p) / 130000.0), far = smoothstep(120.0, 420.0, eye.y);
+        vec2 lane = vec2(gx, p.y) / 6.5, spot = floor(lane); float w3 = max(0.09, fwidth(p.x) / 6.5);
+        float cars = step(0.62, hash2(spot + 3.0)) * (1.0 - smoothstep(w3 * 0.5, w3 * 1.5, length(fract(lane) - 0.3 - 0.4 * vec2(hash2(spot), hash2(spot + 9.0))))) * far; // headlights, as sparks
+        c = NAVY * 0.1 + (ICE * 0.22 + TEAL * 0.45) * roads * traffic * smoothstep(0.0, 40.0, inside) * (0.55 + (1.0 + 2.8 * far) * core);
+        c += FROST * roads * cars * (0.5 + 1.8 * core);
+        // Close up: dark asphalt, wet everywhere, with still puddles.
+        if (wet > 0.0) {
+          float puddle = smoothstep(0.42, 0.6, noise2(p * 0.21 + 3.0) * 0.65 + noise2(p * 0.9) * 0.35);
+          puddle = max(puddle, 1.0 - smoothstep(3.0, 5.2, length(p * vec2(1.0, 1.25)) + noise2(p * 0.8) * 1.6)); // the one the droplet hits
+          float rough = (1.0 - puddle) * 0.9 + 0.06, near = 1.0 / (1.0 + distance(eye, vWorld) * 0.05);
+          vec2 uv = gl_FragCoord.xy / screen; uv.y = 1.0 - uv.y;
+          uv += (vec2(noise2(p * 2.3 + time * 0.5), noise2(p * 2.3 + 40.0)) - 0.5) * vec2(0.02, 0.07) * (0.15 + rough) * near;
+          vec3 r = vec3(0.0);
+          for (int i = 0; i < 6; i++) r += texture2D(mirror, uv + vec2(0.0, (float(i) - 1.5) * 0.028 * rough)).rgb; // wet asphalt smears light downward
+          r /= 6.0;
+          float shine = 0.16 + 0.84 * pow(1.0 - max(0.0, -dir.y), 4.0);
+          vec3 asphalt = NAVY * 0.1 + TEAL * 0.07 * noise2(p * 7.0) + ICE * 0.02 * exp(-abs(abs(p.y) - 7.4) / 1.2);
+          c = mix(c, asphalt + r * shine * mix(0.55, 1.05, puddle), wet);
+        }
+      }
+      gl_FragColor = vec4(haze(c, vWorld), 1.0);
+    }`, { mirror: { value: reflection.texture }, screen, wet }), scene);
+
+  // ---------- Rain: thin streaks in a box that travels with the camera ----------
+  const drops = small ? 420 : 1100, rainGeometry = new THREE.InstancedBufferGeometry(), plane = new THREE.PlaneGeometry(1, 1);
+  rainGeometry.setAttribute("position", plane.getAttribute("position"));
+  rainGeometry.setIndex(plane.index);
+  rainGeometry.setAttribute("seed", new THREE.InstancedBufferAttribute(Float32Array.from({ length: drops * 3 }, rnd), 3));
+  rainGeometry.instanceCount = drops;
+  const rainPower = { value: 0 }, rainLength = { value: 2 };
+  const rain = add(rainGeometry, material(/* glsl */ `attribute vec3 seed; uniform vec3 eye; uniform float time, len; varying float side, fade;
+    const vec3 BOX = vec3(70.0, 60.0, 70.0);
+    void main() {
+      vec3 p = mod(seed * BOX - vec3(time * 3.0, time * 62.0, 0.0) - eye, BOX) - BOX * 0.5 + eye;
+      vec4 a = viewMatrix * vec4(p, 1.0), b = viewMatrix * vec4(p + vec3(0.05, 1.0, 0.0) * len, 1.0);
+      vec2 along = normalize(b.xy / min(b.z, -0.1) - a.xy / min(a.z, -0.1) + 1e-5);
+      vec4 v = mix(a, b, position.y + 0.5);
+      v.xy += vec2(-along.y, along.x) * position.x * (0.016 + 0.0009 * -v.z);
+      side = position.x * 2.0; fade = smoothstep(1.5, 7.0, -a.z) * (1.0 - smoothstep(18.0, 36.0, -a.z)) * smoothstep(0.0, 0.6, p.y) * (0.4 + 0.6 * seed.x);
+      gl_Position = a.z > -0.6 || b.z > -0.6 ? vec4(0.0, 0.0, 9.0, 1.0) : projectionMatrix * v;
+    }`, /* glsl */ `uniform float power; varying float side, fade;
+    void main() { gl_FragColor = vec4(mix(ICE, FROST, 0.3) * power * fade * (1.0 - side * side), 1.0); }`,
+  { power: rainPower, len: rainLength }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), scene, 6);
+
+  // ---------- Rooftop labels ----------
+  const sheet = document.createElement("canvas");
+  sheet.width = sheet.height = 2048;
+  const sheetTexture = new THREE.CanvasTexture(sheet);
+  sheetTexture.generateMipmaps = true;
+  sheetTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  sheetTexture.anisotropy = 4;
+  trash.push(sheetTexture);
+  const labelGeometry = new THREE.InstancedBufferGeometry();
+  labelGeometry.setAttribute("position", plane.getAttribute("position"));
+  labelGeometry.setAttribute("uv", plane.getAttribute("uv"));
+  labelGeometry.setIndex(plane.index);
+  labelGeometry.setAttribute("place", new THREE.InstancedBufferAttribute(new Float32Array(90 * 4), 4));
+  labelGeometry.instanceCount = 0;
+  const labels = add(labelGeometry, material(/* glsl */ `attribute vec4 place; varying vec2 vUv; varying float show; uniform vec3 eye;
+    void main() {
+      float d = distance(place.xyz, eye), size = clamp(d * 0.021, 1.6, 7.0); // stays about the same size on screen
+      vec4 p = viewMatrix * vec4(place.xyz, 1.0);
+      p.xy += (position.xy + vec2(0.0, 0.7)) * vec2(size * 5.6, size);
+      show = smoothstep(16.0, 40.0, d) * (1.0 - smoothstep(330.0, 480.0, d));
+      vUv = (vec2(mod(place.w, 4.0), floor(place.w / 4.0)) + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 1.0 / 22.0);
+      vUv.y = 1.0 - vUv.y;
+      gl_Position = projectionMatrix * p;
+    }`, /* glsl */ `uniform sampler2D sheet; varying vec2 vUv; varying float show;
+    void main() { vec4 c = texture2D(sheet, vUv); gl_FragColor = vec4(pow(c.rgb / max(c.a, 0.01), vec3(2.2)), c.a * show); }`,
+  { sheet: { value: sheetTexture } }, { transparent: true, depthWrite: false }), scene, 7);
+
+  scene.add(sky, solid);
+  build(null);
+  trash.push(box, plane);
+
+  // ---------- Lays out every building. Run once empty, and again when the data arrives. ----------
+  function build(market) {
+    const rnd = generator(5), at = [], size = [], tint = [], info = [], lots = [];
+    const sections = market?.sections ?? [];
+    // 15 district centers, nearest to Wall Street first.
+    const centers = Array.from({ length: 15 }, (_, i) => [((i % 5) - 1.7) * 175 + (Math.floor(i / 5) % 2) * 70, [0, -165, 165][Math.floor(i / 5)] + ((i * 37) % 50) - 25]);
+    const mood = sections.map((s) => {
+      const moves = s.tickers.map((x) => signOf(market.tickers[x])).filter((x) => x);
+      return moves.length ? moves.reduce((sum, x) => sum + x, 0) / moves.length : 0; // -1 all down, +1 all up
+    });
+    for (let i = -8; i < 15; i++) for (let k = small ? -12 : -20; k < 8; k++) {
+      const z = (k + 0.5) * BZ, x = (i + 0.5) * BX + bend(z), [west, east] = shore(z);
+      const edge = Math.min(x - west, east - x);
+      if (edge < 32 || z > 395) continue;
+      if (Math.abs(z) < 60 && x < -140 && x > -262) continue;                       // Trinity's churchyard
+      if (Math.hypot(x - WTC[0], z - WTC[1]) < 62) continue;                          // One World Trade's plaza
+      const onWall = Math.abs(z) < BZ && i >= -2 && i < 6, middle = Math.hypot(x / 330, z / 230);
+      const cols = onWall || (middle < (small ? 1.2 : 2.4) && rnd() < 0.7) ? 2 : 1, rows = !onWall && middle < (small ? 1 : 2) && rnd() < 0.5 ? 2 : 1;
+      const isFacade = i === -1 && k === 0;
+      const w = 57 / cols, d = 45 / rows;
+      for (let a = 0; a < cols; a++) for (let b = 0; b < rows; b++) {
+        const tall = 38 + 185 * Math.exp(-middle * middle) + 130 * Math.exp(-(((x - WTC[0]) / 130) ** 2 + ((z - WTC[1]) / 130) ** 2));
+        let h = tall * (0.55 + 0.75 * rnd()) * Math.min(1, 0.45 + edge / 130);
+        if (onWall) h = Math.max(h, 92 + 60 * rnd());
+        const depth = isFacade ? 16 : d - 2 - (onWall ? 0 : rnd() * 5);
+        lots.push({ x: x - 28.5 + w * (a + 0.5), z: isFacade ? 44 : z - 22.5 + d * (b + 0.5), w: w - 2, d: depth, h, onWall, seed: rnd() * 100, tiers: rnd(), sector: 0, ticker: null });
+      }
+    }
+    for (const lot of lots) {
+      let best = Infinity;
+      centers.forEach(([x, z], s) => { const d = (lot.x - x) ** 2 + (lot.z - z) ** 2; if (d < best) { best = d; lot.sector = s; } });
+    }
+    // Give every ticker the tower nearest Wall Street that is still free in its own district.
+    const taken = new Set(), named = [];
+    sections.forEach((s, n) => {
+      const free = lots.filter((l) => l.sector === n).sort((a, b) => Math.abs(a.z) - Math.abs(b.z) || a.x - b.x);
+      for (const symbol of s.tickers) {
+        if (taken.has(symbol) || !free.length) continue;
+        taken.add(symbol);
+        const lot = free.shift(), t = market.tickers[symbol], worth = t?.stats?.marketCap ?? t?.stats?.totalAssets;
+        lot.ticker = t;
+        if (worth) lot.h *= 0.88 + 0.4 * ramp(Math.log10(worth), 9, 12.7);
+        named.push({ symbol, t, lot });
+      }
+    });
+    for (const lot of lots) {
+      const own = lot.ticker && signOf(lot.ticker), m = own || (mood[lot.sector] ?? 0), strength = own ? 1 : Math.abs(m) * 0.45;
+      const color = m >= 0 ? UP : DOWN, lit = 0.2 + 0.34 * rnd();
+      // Older towers step inward as they rise, like a wedding cake.
+      const steps = lot.h < 70 || lot.tiers < 0.3 ? [[1, 1]] : lot.tiers < 0.7 ? [[0.68, 1], [1, 0.72]] : [[0.5, 1], [0.78, 0.76], [1, 0.5]];
+      let y = 0;
+      steps.forEach(([to, width], n) => {
+        const height = lot.h * to - y, last = n === steps.length - 1;
+        at.push(lot.x, y, lot.z); size.push(lot.w * width, height, lot.d * width); tint.push(...color);
+        info.push(lot.seed + n, lit, strength, last ? 1 : 0.35);
+        y += height;
+      });
+    }
+    const set = (name, values, n) => geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(values), n));
+    set("at", at, 3); set("size", size, 3); set("tint", tint, 3); set("info", info, 4);
+    geometry.instanceCount = at.length / 3;
+    if (named.length) (document.fonts?.load("600 26px Inter") ?? Promise.resolve()).then(() => writeLabels(named), () => writeLabels(named));
+  }
+
+  function writeLabels(named) {
+    const g = sheet.getContext("2d"), place = labelGeometry.getAttribute("place"), row = 1024 / 22;
+    g.setTransform(2, 0, 0, 2, 0, 0); // drawn at double size, to stay sharp
+    g.clearRect(0, 0, 1024, 1024);
+    g.font = "600 25px Inter, system-ui, sans-serif";
+    g.textBaseline = "middle";
+    g.letterSpacing = "0.6px";
+    named.slice(0, 88).forEach(({ symbol, t, lot }, i) => {
+      const name = NAMES[symbol] ?? displaySymbol(symbol), { text: change, dir } = formatChange(t);
+      const wide = g.measureText(name).width, all = wide + (change ? 10 + g.measureText(change).width : 0);
+      const x = (i % 4) * 256 + (256 - all) / 2, y = (Math.floor(i / 4) + 0.5) * row;
+      g.fillStyle = "#E8F2F7";
+      g.fillText(name, x, y);
+      g.fillStyle = { up: "#22C55E", down: "#EF4444", flat: "#8A93A6" }[dir];
+      g.fillText(change, x + wide + 10, y);
+      place.setXYZW(i, lot.x, lot.h, lot.z, i);
+    });
+    place.needsUpdate = true;
+    labelGeometry.instanceCount = Math.min(88, named.length);
+    sheetTexture.needsUpdate = true;
+  }
+
+  const mirrorCamera = new THREE.PerspectiveCamera();
+  return {
+    scene, build,
+    visible: (t) => t > 1.55,
+    update(t, camera, speed) {
+      time.value = t;
+      eye.value.copy(camera.position);
+      unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+      lamps.material.uniforms.scale.value = H * dpr * camera.projectionMatrix.elements[5] * 0.5;
+      rainPower.value = 0.26 * smooth(ramp(t, 1.7, 2.6));
+      rainLength.value = 1.6 + Math.min(5, speed * 0.012);
+      labels.visible = t > 2.2;
+      // The street's reflection: the same buildings, seen by a camera mirrored below the ground.
+      wet.value = smooth(ramp(camera.position.y, 330, 130));
+      if (wet.value > 0) {
+        mirrorCamera.copy(camera);
+        mirrorCamera.position.y *= -1;
+        mirrorCamera.rotation.order = "YXZ";
+        mirrorCamera.rotation.x *= -1;
+        mirrorCamera.updateMatrixWorld();
+        mirrored.add(solid, sky);
+        unproject.value.multiplyMatrices(mirrorCamera.matrixWorld, mirrorCamera.projectionMatrixInverse);
+        renderer.setRenderTarget(reflection);
+        renderer.clear();
+        renderer.render(mirrored, mirrorCamera);
+        scene.add(solid, sky);
+        unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+      }
+      rain.visible = rainPower.value > 0;
+    },
+    dispose() { for (const x of trash) x.dispose(); },
+  };
+}
+
+// Repeatable random numbers, so the city is the same every time.
+function generator(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let n = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n;
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  };
+}

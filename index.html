@@ -46,7 +46,7 @@
       root.dataset.intro3d = version === "3d" ? "forced" : "try";
       // Start the 3D downloads now: js/intro.js gives them 0.8 seconds, then plays the 2D intro.
       var map = JSON.parse(document.querySelector("script[type=importmap]").textContent);
-      Object.keys(map.integrity).concat(["stage", "shared", "storm"].map(function (name) {
+      Object.keys(map.integrity).concat(["stage", "shared", "storm", "city"].map(function (name) {
         return "js/intro3d/" + name + ".js";
       })).forEach(function (url) {
         var link = document.createElement("link");
