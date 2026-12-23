@@ -2,10 +2,13 @@
 // Its skin is drawn with one contour line per ticker (86), and each line is bent by that
 // ticker's real price history. Pulses of light run along the lines, green or red by the day's move.
 
-import { THREE, COMMON } from "./shared.js";
+import { THREE, COMMON, UP, DOWN } from "./shared.js";
 import { lerp } from "../intro.js";
 
-const LENGTH = 44, LINES = 86, SAMPLES = 64;
+const LENGTH = 44, SAMPLES = 64;
+export const LINES = 86;
+// The ending: when the nose starts to unravel, how long until the tail does, and each piece's flight time.
+export const PEEL = 8.1, SPREAD = 0.4, FLIGHT = 0.72;
 
 // Along the body from nose (0) to tail (1): height above and below the spine, and half-width.
 // All are shares of the body's length.
@@ -23,10 +26,16 @@ function profile(s, column) {
   return b[column] * (2 * u ** 3 - 3 * u * u + 1) + m0 * (u ** 3 - 2 * u * u + u) + c[column] * (3 * u * u - 2 * u ** 3) + m1 * (u ** 3 - u * u);
 }
 
+// A point on the body: s runs from nose (0) to tail (1), v once around it (0 to 1).
+export function bodyAt(s, v) {
+  const a = v * Math.PI * 2, up = Math.sin(a);
+  return [0.42 - s, up > 0 ? up * profile(s, 1) : -up * profile(s, 2), Math.cos(a) * Math.abs(Math.cos(a)) ** 0.08 * profile(s, 3)];
+}
+
 const FLIPPER = [0.165, -0.04, 0.052]; // where the flippers join the body
 
 // Bends any point of the whale to where it is while swimming.
-const SWIM = /* glsl */ `
+export const SWIM = /* glsl */ `
   uniform float time;
   vec3 swim(vec3 p, vec4 skin) {
     if (skin.z > 0.5 && skin.z < 1.5) { // flippers row slowly, their tips lagging behind
@@ -55,10 +64,7 @@ export function createWhale(small, water, WATER) {
     }
   }
   const TAU = Math.PI * 2;
-  sheet(small ? 80 : 130, small ? 40 : 64, (u, v) => {
-    const s = u ** 1.25, a = v * TAU, up = Math.sin(a);
-    return [0.42 - s, up > 0 ? up * profile(s, 1) : -up * profile(s, 2), Math.cos(a) * Math.abs(Math.cos(a)) ** 0.08 * profile(s, 3)];
-  }, (u, v) => [u ** 1.25, v * LINES, 0, 0]);
+  sheet(small ? 80 : 130, small ? 40 : 64, (u, v) => bodyAt(u ** 1.25, v), (u, v) => [u ** 1.25, v * LINES, 0, 0]);
   for (const side of [1, -1]) {
     // Flipper: very long, a third of the body, with the humpback's bumpy front edge.
     sheet(small ? 24 : 40, 18, (u, v) => {
@@ -95,15 +101,19 @@ export function createWhale(small, water, WATER) {
   const body = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms, side: THREE.DoubleSide,
     vertexShader: SWIM + /* glsl */ `
-      attribute vec4 skin; varying vec3 vWorld, vNormal; varying vec4 vSkin;
+      attribute vec4 skin; varying vec3 vWorld, vNormal; varying vec4 vSkin; varying float vAlong;
       void main() {
+        vAlong = 0.42 - position.x;
         vec4 world = modelMatrix * vec4(swim(position, skin), 1.0);
         vWorld = world.xyz; vNormal = mat3(modelMatrix) * normal; vSkin = skin;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: COMMON + WATER + /* glsl */ `
-      uniform sampler2D history; varying vec3 vWorld, vNormal; varying vec4 vSkin;
+      uniform sampler2D history; varying vec3 vWorld, vNormal; varying vec4 vSkin; varying float vAlong;
       void main() {
+        // The ending: the skin comes apart from the nose back, line by line.
+        float gone = (time - ${PEEL.toFixed(2)}) / ${SPREAD.toFixed(2)} - vAlong - 0.12 * hash1(floor(vSkin.y)) - 0.05 * noise2(vSkin.xy * vec2(40.0, 1.0));
+        if (gone > 0.0) discard;
         vec3 toEye = normalize(eye - vWorld), n = normalize(vNormal);
         if (dot(n, toEye) < 0.0) n = -n;
         bool isBody = vSkin.z < 0.5;
@@ -124,7 +134,7 @@ export function createWhale(small, water, WATER) {
         c += (ICE * 0.55 + TEAL * 0.4) * rim * (0.2 + 1.0 * smoothstep(-0.3, 0.7, n.y));
         // Pulses running nose to tail along some of the lines.
         float pulse = pow(fract(-s * 1.4 + time * 0.42 + hash1(id * 3.7)), 14.0) * step(0.45, hash1(id + 0.3));
-        vec3 move = price.g > 0.75 ? ${glslColor("UP")} : price.g < 0.25 ? ${glslColor("DOWN")} : ICE;
+        vec3 move = price.g > 0.75 ? ${glslColor(UP)} : price.g < 0.25 ? ${glslColor(DOWN)} : ICE;
         if (isBody) c += (move * 0.9 + ICE * 0.25) * line * pulse * 1.6;
         if (isBody) { // the long mouth, and a small, calm eye just behind its corner
           float a = fract(q / ${LINES}.0) * 6.28318, down = a > 1.5708 && a < 4.7124 ? a - 3.14159 : (a > 3.14159 ? 6.28318 - a : -a); // angle below the side, on both sides
@@ -135,6 +145,7 @@ export function createWhale(small, water, WATER) {
           c = mix(c, NAVY * 0.05, 1.0 - smoothstep(0.0046, 0.0062, eyeAt));
           c += ICE * 0.16 * (1.0 - smoothstep(0.0006, 0.0016, abs(eyeAt - 0.0066))) + FROST * 0.8 * (1.0 - smoothstep(0.0007, 0.0015, length(vec2(s - 0.1805, (down - 0.395) * 0.085))));
         }
+        c += ICE * 0.8 * exp(gone * 22.0) * step(${(PEEL - 0.2).toFixed(2)}, time);
         gl_FragColor = vec4(murk(c, vWorld), 1.0);
       }`,
   }));
@@ -161,7 +172,7 @@ export function createWhale(small, water, WATER) {
         float age = fract(seed * 7.0 + time * 0.16), trail = step(0.4, seed); // some cling to the skin, the rest drift off behind
         p += trail * age * vec3(-15.0, 3.0 * sin(seed * 40.0 + age * 3.0) + 1.5, 4.0 * cos(seed * 57.0 + age * 2.0)) * (0.35 + 0.65 * fract(seed * 13.0));
         vec4 world = modelMatrix * vec4(p, 1.0), v = viewMatrix * world;
-        vWorld = world.xyz; show = mix(0.5 + 0.5 * sin(time * 2.0 + seed * 50.0), sin(age * 3.14159), trail);
+        vWorld = world.xyz; show = mix(0.5 + 0.5 * sin(time * 2.0 + seed * 50.0), sin(age * 3.14159), trail) * (1.0 - smoothstep(${PEEL.toFixed(2)}, ${(PEEL + 0.5).toFixed(2)}, time));
         gl_PointSize = clamp((0.09 + 0.12 * fract(seed * 91.0)) * scale / max(1.0, -v.z), 1.2, 14.0);
         gl_Position = projectionMatrix * v;
       }`,
@@ -177,7 +188,8 @@ export function createWhale(small, water, WATER) {
 
   const group = new THREE.Group().add(body, shimmer);
   return {
-    group,
+    group, history: uniforms.history, UP: glslColor(UP), DOWN: glslColor(DOWN),
+    points: { position, skin, length: position.length / 3 },
     build(market, symbols, directionOf) {
       symbols.slice(0, LINES).forEach((symbol, row) => {
         const t = market.tickers[symbol], closes = (t?.history ?? []).map(([, v]) => v).filter((v) => v != null);
@@ -198,13 +210,11 @@ export function createWhale(small, water, WATER) {
       group.rotation.set(0, 0, 0);
       group.rotation.order = "YZX";
       group.rotation.y = Math.atan2(-way.z, way.x);
-      group.rotation.z = Math.asin(way.y) * 0.65;
+      group.rotation.z = Math.asin(way.y) * 0.55;
       group.rotation.x = 0.1;
     },
     dispose() { for (const x of [geometry, dust, history, body.material, shimmer.material]) x.dispose(); },
   };
 }
 
-function glslColor(name) {
-  return { UP: "vec3(0.0160, 0.5583, 0.1119)", DOWN: "vec3(0.8632, 0.0578, 0.0578)" }[name]; // #22C55E and #EF4444, linear
-}
+const glslColor = (c) => `vec3(${c.map((v) => v.toFixed(4)).join(", ")})`;

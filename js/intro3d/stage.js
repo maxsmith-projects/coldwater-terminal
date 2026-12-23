@@ -2,7 +2,7 @@
 // and the final image pass. js/intro.js runs the clock and calls render(t). Every
 // picture is worked out from `t` alone, so any moment can be frozen with ?intro=3d&at=4.2.
 
-import { THREE, curve, screenPass } from "./shared.js";
+import { THREE, TIMES, curve, screenPass } from "./shared.js";
 import { lerp, ramp, smooth, expoOut } from "../intro.js";
 import { createStorm, lightning } from "./storm.js";
 import { createCity } from "./city.js";
@@ -10,7 +10,6 @@ import { HIT } from "./splash.js";
 import { createOcean } from "./ocean.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
-const TIMES = { TITLE: 8.4, READY: 9.2, EXIT: 11.2, END: 12 };
 const CITY = 1.55; // when the first of the city can be seen through the clouds
 const DIVE = 5.86, UNDER = 6.04; // the lens starts to go under, and is fully under
 
@@ -30,9 +29,9 @@ const path = {
 // Underwater the camera has its own path, sinking all the way to the seafloor.
 const sink = {
   x: curve([[5.8, -2], [7.4, 1.5], [9.2, 0], [12, 0]]),
-  y: curve([[5.8, -0.6], [6.2, -5], [6.8, -13], [7.5, -19], [8.2, -26], [8.9, -37], [9.7, -43], [12, -44.5]]),
-  z: curve([[5.8, 10], [7.4, 1], [9.2, -14], [12, -18]]),
-  pitch: curve([[5.8, 2], [6.3, -7], [7.1, 2], [7.7, 1], [8.5, -9], [9.4, -3], [12, -1.5]]),
+  y: curve([[5.8, -0.6], [6.2, -5], [6.8, -13], [7.5, -20], [8.2, -29], [8.8, -41], [9.35, -47.4], [10, -48.7], [12, -49]]),
+  z: curve([[5.8, 10], [7.4, 1], [9.2, -13], [10, -15.5], [12, -16.5]]),
+  pitch: curve([[5.8, 2], [6.3, -7], [7.1, 2], [7.7, 1], [8.4, -4], [9.3, 0.5], [12, 1.5]]),
 };
 
 // ---------- The droplet ----------
@@ -105,7 +104,7 @@ export async function createStage({ W, H, forced }) {
     uniform sampler2D picture, soft, glow, depth; uniform vec2 size, flashAt, lens; uniform float t, flash, finish, dim, rush, line; uniform vec3 drop, shape, focus;
     vec3 world(vec2 uv) {
       vec3 c = texture2D(picture, uv).rgb;
-      if (focus.z > 0.0 && uv.y >= line) { // focus: the further something is behind the subject, the softer it gets
+      if (focus.z > 0.0 && (uv.y >= line || line >= 1.0)) { // focus: the further something is behind the subject, the softer it gets
         float z = texture2D(depth, uv).r, away = lens.x * lens.y / (lens.y - z * (lens.y - lens.x));
         c = mix(c, texture2D(soft, uv).rgb, focus.z * smoothstep(focus.x, focus.y, away));
       }
@@ -171,7 +170,7 @@ export async function createStage({ W, H, forced }) {
   const finalScene = new THREE.Scene().add(final);
 
   const storm = createStorm(renderer, W, H, dpr, small), city = createCity(renderer, W, H, dpr, small);
-  const ocean = createOcean(H, dpr, small);
+  const ocean = createOcean(W, H, dpr, small);
   let preparing = null, given = false, givenOcean = false, cityReady = false, late = 0, lastLook = 0;
 
   const stage = {
@@ -191,6 +190,13 @@ export async function createStage({ W, H, forced }) {
       if (!market) return;
       if (!given && t < CITY) { given = true; city.build(market); }
       if (!givenOcean && t < DIVE - 0.4) { givenOcean = true; ocean.build(market); }
+    },
+    // Where the finished name stands on the page, so the whale's lines can land exactly there.
+    titleMiddle: small ? 0.56 : 0.6,
+    setTitle(title, titleDpr) {
+      const rest = camera.clone();
+      place(rest, TIMES.END, true);
+      ocean.setTitle(title, titleDpr, rest);
     },
     setQuality(q) { if (q < 2) u.finish.value = 0; },
     render(t) {
@@ -226,8 +232,10 @@ export async function createStage({ W, H, forced }) {
       }
 
       // Near the street the camera's focus tightens on the droplet, then on the crown.
-      const near = above ? u.finish.value * smooth(ramp(t, 4.7, 5.15)) : 0;
-      u.focus.value.set(path.east(t) + 2.5, path.east(t) + 16, near);
+      // At the very end it settles on the name, and the candles behind it go soft.
+      const near = u.finish.value * (above ? smooth(ramp(t, 4.7, 5.15)) : 0.85 * smooth(ramp(t, TIMES.READY - 0.3, TIMES.READY + 0.5)));
+      if (above) u.focus.value.set(path.east(t) + 2.5, path.east(t) + 16, near);
+      else u.focus.value.set(ocean.distance + 5, ocean.distance + 40, near);
       u.line.value = line;
       if (near > 0) for (const r of [1.5, 2.2]) { blurInto(soft[0], soft[1], r, 0); blurInto(soft[1], soft[0], 0, r); }
 
@@ -246,7 +254,7 @@ export async function createStage({ W, H, forced }) {
       u.flash.value = lightning(t);
       u.rush.value = u.finish.value * smooth(ramp(t, 3.0, 4.1)) * (1 - smooth(ramp(t, 4.65, 5)));
       if (under) u.drop.value.z = 0;
-      u.dim.value = 0.55 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
+      u.dim.value = 0.3 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
       renderer.setRenderTarget(null);
       renderer.render(finalScene, camera);
     },
@@ -300,6 +308,7 @@ export async function createStage({ W, H, forced }) {
       place(eye, 7.4, true);
       ocean.update(7.4, eye);
       thing.visible = true;
+      ocean.warmName();
       renderer.setRenderTarget(picture);
       renderer.render(ocean.scene, eye);
       thing.visible = false;

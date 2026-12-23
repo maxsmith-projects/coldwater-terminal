@@ -94,7 +94,7 @@ async function load3D() {
 }
 
 function play(stage) {
-  const { TITLE, READY, EXIT, END } = stage?.times ?? TIMES_2D;
+  const { TITLE, READY, EXIT, END, FOCUS = TITLE + 0.3 } = stage?.times ?? TIMES_2D; // FOCUS: when the name starts to appear
   loadMarket().catch(() => {}); // start the download now; main.js shows any error
   let config = null;
   fetch("config/sections.json").then((r) => r.json()).then((c) => { config = readConfig(c); }).catch(() => {});
@@ -259,9 +259,12 @@ function play(stage) {
   // The 3D version: the stage draws the picture, and the name and facts go on top.
   function draw3D() {
     stage.setData(getMarket(), freeze === null ? t : 0);
-    stage.render(t);
     if (!font && t >= TITLE - 0.3) font = SYSTEM_FONT;
-    if (font && !title) title = makeTitle(W, H, dpr, small, font);
+    if (font && !title) {
+      title = makeTitle(W, H, dpr, small, font, stage.titleMiddle);
+      stage.setTitle(title, dpr);
+    }
+    stage.render(t);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
@@ -502,7 +505,7 @@ function play(stage) {
 
   // ...while the name comes into focus: from a soft blur to sharp, settling slightly in size.
   function drawTitle() {
-    const arrive = ramp(t, TITLE + 0.3, READY), leave = smooth(ramp(t, EXIT, EXIT + 0.32));
+    const arrive = ramp(t, FOCUS, READY), leave = smooth(ramp(t, EXIT, EXIT + 0.32));
     if (arrive === 0) return;
     const focus = easeOut(arrive);
     const blur = arrive < 1 ? (title.levels.length - 1) * (1 - focus) : 4 * leave;
@@ -557,14 +560,15 @@ function play(stage) {
       readouts = items;
     }
     ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 0.75 * smooth(ramp(t, from, from + 0.6)) * (1 - smooth(ramp(t, EXIT, EXIT + 0.3)));
+    const color = stage ? "#B9C6D3" : MUTED; // a little brighter over the 3D picture
+    ctx.globalAlpha = (stage ? 1 : 0.75) * smooth(ramp(t, from, from + 0.6)) * (1 - smooth(ramp(t, EXIT, EXIT + 0.3)));
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
     const rise = 6 * (1 - expoOut(ramp(t, from, from + 0.9)));
     for (const item of readouts) {
-      ctx.fillStyle = MUTED;
+      ctx.fillStyle = color;
       ctx.fillText(item.label, item.x, item.y + rise);
-      ctx.fillStyle = item.color ?? MUTED;
+      ctx.fillStyle = item.color ?? color;
       ctx.fillText(item.value(count), item.x + item.labelWidth, item.y + rise);
     }
   }
@@ -723,7 +727,7 @@ export function makeChart(ticker, weeks, box) {
 // two on phones. It's drawn once, sharp, plus five ready-made versions that are each
 // blurrier than the last. Blending those looks like a lens focusing, and costs far
 // less than blurring live on every frame.
-export function makeTitle(W, H, dpr, small, font) {
+export function makeTitle(W, H, dpr, small, font, middle = 0.47) { // middle: how far down the page
   const texts = small ? ["COLDWATER", "TERMINAL"] : ["COLDWATER TERMINAL"];
   const SPACING = 0.2; // between letters, as a share of the font size
   const probe = document.createElement("canvas").getContext("2d");
@@ -740,7 +744,7 @@ export function makeTitle(W, H, dpr, small, font) {
   const size = Math.min(W - (small ? 64 : 144), 960) / Math.max(...lines.map((l) => l.width));
   const lineHeight = size * 1.45, capHeight = size * 0.73;
   const block = capHeight + (lines.length - 1) * lineHeight;
-  const firstY = H * 0.47 - block / 2 + capHeight;
+  const firstY = H * middle - block / 2 + capHeight;
 
   const pad = small ? 40 : 72; // room for the blur to spread
   const x = Math.round((small ? 32 - pad : (W - Math.max(...lines.map((l) => l.width)) * size) / 2 - pad) * dpr);
@@ -786,7 +790,8 @@ export function makeTitle(W, H, dpr, small, font) {
   const inside = [];
   for (let i = 0; i < w1 * h1; i++) if (data[i * 4 + 3] > 128) inside.push([(i % w1) + x / dpr, Math.floor(i / w1) + y / dpr]);
 
-  return { levels, x, y, width, height, inside, below: firstY + (lines.length - 1) * lineHeight + (small ? 44 : 56) };
+  const baseline = firstY + (lines.length - 1) * lineHeight;
+  return { levels, x, y, width, height, inside, baseline, left: x / dpr + pad, right: W - x / dpr - pad, below: baseline + (small ? 44 : 56) };
 }
 
 // The fine pieces that carry the chart into the name. Starts and landings both run

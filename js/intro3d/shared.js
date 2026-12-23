@@ -18,6 +18,9 @@ const glsl = (hex) => `vec3(${linear(hex).map((v) => v.toFixed(5)).join(", ")})`
 
 export const UP = linear("#22C55E"), DOWN = linear("#EF4444"); // the site's exact colors, only ever for data
 
+// The ending, in seconds. The name starts to sharpen at FOCUS and is fully sharp from READY until EXIT.
+export const TIMES = { TITLE: 8.1, FOCUS: 8.85, READY: 9.3, EXIT: 11.35, END: 12.1 };
+
 // Friendlier names for a few symbols people wouldn't recognize.
 const NAMES = { "^GSPC": "S&P 500", "^DJI": "Dow", "^IXIC": "Nasdaq", "^RUT": "Russell", "^IRX": "3M", DGS2: "2Y", "^FVX": "5Y", "^TNX": "10Y", "^TYX": "30Y", T10Y2Y: "2s10s", HOUST: "Starts", PERMIT: "Permits" };
 export const labelOf = (symbol) => NAMES[symbol] ?? displaySymbol(symbol);
