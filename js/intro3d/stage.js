@@ -1,11 +1,34 @@
-// The 3D intro's stage: the renderer, the camera's path, the speed test and the final
-// image pass. js/intro.js runs the clock and calls render(t). Every picture is worked
-// out from `t` alone, so any moment can be frozen with ?intro=3d&at=4.2.
+// The 3D intro's stage: the renderer, the camera's path, the droplet, the speed test
+// and the final image pass. js/intro.js runs the clock and calls render(t). Every
+// picture is worked out from `t` alone, so any moment can be frozen with ?intro=3d&at=4.2.
 
-import { THREE, screenPass } from "./shared.js";
+import { THREE, curve, screenPass } from "./shared.js";
+import { ramp, smooth, expoOut } from "../intro.js";
+import { createStorm, lightning } from "./storm.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
-const TIMES = { TITLE: 0.6, READY: 1.4, EXIT: 3.4, END: 4.2 };
+const TIMES = { TITLE: 2.0, READY: 2.8, EXIT: 4.8, END: 5.6 };
+
+// ---------- The camera: one unbroken move ----------
+// The droplet falls to the point (0, 0, 0), on Wall Street at Broad Street. The camera's
+// height and distance follow curves of their logarithm, so the dive feels like one
+// steady speed even though it covers 1,700 units and ends a step from the ground.
+const log = (keys) => { const c = curve(keys.map(([t, v]) => [t, Math.log(v)])); return (t) => Math.exp(c(t)); };
+const path = {
+  height: log([[0, 1640], [0.8, 1600], [1.4, 1400], [2, 1040], [2.6, 640], [3.2, 310], [3.7, 124], [4.3, 34], [4.7, 11], [5, 3.2]]),
+  east: log([[0, 420], [0.8, 400], [1.4, 330], [2, 230], [2.6, 215], [3.2, 240], [3.7, 222], [4.3, 128], [4.7, 58], [5, 13]]),
+  south: curve([[0, 130], [1.4, 110], [2.2, 60], [3.2, 0], [5, 0]]),
+  pitch: curve([[0, -5], [0.7, -9], [1.4, -38], [2, -72], [2.6, -70], [3.2, -52], [3.7, -29], [4.3, -11], [4.7, -5], [5, -6]]),
+  yaw: curve([[0, 34], [1.2, 26], [2.4, 8], [3.2, 0], [5, 0]]),
+};
+
+// ---------- The droplet ----------
+// Position is a share of the screen, size a share of its shorter side.
+const drop = {
+  x: curve([[0, 0.56], [1.2, 0.53], [2, 0.5], [5, 0.5]]),
+  y: curve([[0, 0.53], [0.8, 0.52], [1.4, 0.47], [2, 0.5], [5, 0.46]]),
+  size: curve([[0.05, 0], [0.55, 0.135], [1.0, 0.165], [1.6, 0.15], [2.4, 0.12], [5, 0.09]]),
+};
 
 export async function createStage({ W, H, forced }) {
   const small = W < 640;
@@ -15,28 +38,126 @@ export async function createStage({ W, H, forced }) {
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // the final pass converts to screen color itself
   renderer.autoClear = false;
   // Sharpness: phones up to 1.5x, others up to 2x, with a limit on total pixels.
-  const dpr = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2, Math.sqrt(3.6e6 / (W * H)));
+  const dpr = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2, Math.sqrt(1.9e6 / (W * H)));
   renderer.setPixelRatio(dpr);
   renderer.setSize(W, H, false);
 
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 6000);
-  const plain = screenPass(`uniform float t; void main() {
-    gl_FragColor = vec4(pow(mix(BG, mix(TEAL, ICE, 0.2), smoothstep(1.0, 0.0, distance(vUv, vec2(0.5 + 0.2 * sin(t), 0.4)))), vec3(1.0 / 2.2)), 1.0);
-  }`, { t: { value: 0 } });
-  scene.add(plain);
+  const camera = new THREE.PerspectiveCamera(W < H ? 64 : 50, W / H, 0.1, 6000);
+  camera.rotation.order = "YXZ";
+
+  // The scene is drawn here first, then the final pass turns it into the finished picture.
+  const w = canvas.width, h = canvas.height, half = { type: THREE.HalfFloatType, depthBuffer: false };
+  const picture = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+  const soft = [0, 1].map(() => new THREE.WebGLRenderTarget(w >> 2, h >> 2, half));  // a blurred copy, for focus
+  const glow = [0, 1].map(() => new THREE.WebGLRenderTarget(w >> 4, h >> 4, half));  // a much blurrier one, for glow
+
+  const blur = screenPass(/* glsl */ `
+    uniform sampler2D map; uniform vec2 dir; uniform float cut;
+    vec3 get(vec2 uv) { vec3 c = min(texture2D(map, uv).rgb, 3.0); return cut > 0.0 ? c * smoothstep(cut, cut * 3.0, max(c.r, max(c.g, c.b))) : c; }
+    void main() {
+      gl_FragColor = vec4(get(vUv) * 0.227 + (get(vUv + dir * 1.385) + get(vUv - dir * 1.385)) * 0.316
+        + (get(vUv + dir * 3.231) + get(vUv - dir * 3.231)) * 0.0705, 1.0);
+    }`, { map: { value: null }, dir: { value: new THREE.Vector2() }, cut: { value: 0 } });
+  const blurScene = new THREE.Scene().add(blur);
+  function blurInto(target, source, x, y, cut = 0) {
+    const u = blur.material.uniforms;
+    u.map.value = source.texture;
+    u.dir.value.set(x / target.width, y / target.height);
+    u.cut.value = cut;
+    renderer.setRenderTarget(target);
+    renderer.render(blurScene, camera);
+  }
+
+  const u = {
+    picture: { value: picture.texture }, soft: { value: soft[1].texture }, glow: { value: glow[1].texture },
+    size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 },
+    drop: { value: new THREE.Vector3() }, shape: { value: new THREE.Vector3() }, flashAt: { value: new THREE.Vector2(0.36, 0.62) },
+  };
+  const final = screenPass(/* glsl */ `
+    uniform sampler2D picture, soft, glow; uniform vec2 size, flashAt; uniform float t, flash, finish, dim; uniform vec3 drop, shape;
+    vec3 world(vec2 uv) { return texture2D(picture, uv).rgb + texture2D(glow, uv).rgb * vec3(0.3, 0.5, 0.6) * finish; }
+
+    // The droplet is a real lens: each point inside it shows the scene behind, upside
+    // down and squeezed, with a little color separation at the rim.
+    vec3 droplet(vec3 c) {
+      vec2 p = (gl_FragCoord.xy - drop.xy) / drop.z;
+      if (drop.z < 1.0 || dot(p, p) > 4.0) return c;
+      float angle = atan(p.y, p.x);
+      float edge = 1.0 + shape.x * cos(2.0 * angle) + shape.y * cos(3.0 * angle + 1.0) - shape.z * sin(angle) * 0.5;
+      float r = length(p) / edge, aa = 1.5 / drop.z;
+      vec3 halo = ICE * 0.05 * exp(-max(0.0, r - 1.0) * 5.0);
+      if (r > 1.0 + aa) return c + halo;
+      vec2 q = p / edge; float k = min(r, 1.0), z = sqrt(max(0.0, 1.0 - k * k));
+      vec3 normal = vec3(q, z);
+      float bend = 1.35 + 2.6 * k * k * k, scale = drop.z / size.y;
+      vec2 aspect = vec2(size.y / size.x, 1.0), middle = drop.xy / size, look = -q * scale * bend * aspect;
+      vec3 inside = vec3(world(clamp(middle + look * 0.97, 0.002, 0.998)).r, world(clamp(middle + look, 0.002, 0.998)).g, world(clamp(middle + look * 1.04, 0.002, 0.998)).b);
+      inside = inside * (0.62 + 0.38 * z) * vec3(0.9, 0.98, 1.0) + ICE * 0.012;
+      float rim = pow(1.0 - z, 3.5);
+      vec2 toFlash = normalize(flashAt - middle);
+      inside *= 1.0 - 0.75 * smoothstep(0.72, 0.97, k) * (1.0 - rim);                        // dark band inside the edge
+      inside += mix(ICE, FROST, 0.12) * rim * (0.32 + 0.28 * q.y);                            // thin bright rim
+      inside += FROST * rim * flash * 1.6 * max(0.0, dot(normalize(q + 1e-4), toFlash));     // the rim nearest the lightning
+      // A small, stretched moon highlight, and a thin crescent of focused light opposite it.
+      vec2 hl = mat2(0.78, 0.62, -0.62, 0.78) * (q - vec2(-0.42, 0.52));
+      inside += FROST * (0.8 + 1.4 * flash) * exp(-dot(hl * vec2(9.0, 22.0), hl * vec2(9.0, 22.0)));
+      float crescent = exp(-pow((k - 0.86) / 0.05, 2.0)) * pow(max(0.0, dot(normalize(q + 1e-4), normalize(vec2(0.5, -0.86)))), 6.0);
+      inside += mix(ICE, FROST, 0.3) * crescent * (0.55 + flash);
+      return mix(c + halo, inside, smoothstep(1.0 + aa, 1.0 - aa, r));
+    }
+    void main() {
+      vec3 c = droplet(world(vUv));
+      vec2 v = vUv - 0.5;
+      c *= 1.0 - 0.75 * smoothstep(0.25, 0.95, dot(v, v) * 2.2);          // darker corners
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(c, c * mix(vec3(0.8, 0.98, 1.14), vec3(1.0), smoothstep(0.0, 0.35, l)), 0.6); // cool the shadows, leave the rest
+      c = mix(c, BG, dim);
+      c = min(c, 0.72) + 0.28 * (1.0 - exp(-max(c - 0.72, 0.0) / 0.28));  // roll off the very brightest light
+      c = mix(c * 12.92, 1.055 * pow(max(c, 0.0031308), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+      c += (hash2(gl_FragCoord.xy + fract(t) * 531.0) - 0.5) * 0.022;    // faint film grain; also hides banding
+      gl_FragColor = vec4(c, 1.0);
+    }`, u);
+  const finalScene = new THREE.Scene().add(final);
+
+  const storm = createStorm(renderer, W, H, dpr, small);
 
   const stage = {
     canvas, times: TIMES, ready: true, failed: false,
     pace: () => 1,
     setData() {},
-    setQuality() {},
+    setQuality(q) { if (q < 2) u.finish.value = 0; },
     render(t) {
-      plain.material.uniforms.t.value = t;
-      renderer.render(scene, camera);
+      camera.position.set(path.east(t), path.height(t), path.south(t));
+      camera.rotation.set(path.pitch(t) * Math.PI / 180, (90 + path.yaw(t)) * Math.PI / 180, 0);
+      camera.updateMatrixWorld();
+
+      if (storm.visible(t)) storm.update(t, camera);
+      renderer.setRenderTarget(picture);
+      renderer.clear();
+      if (storm.visible(t)) renderer.render(storm.scene, camera);
+
+      if (u.finish.value > 0) {
+        blurInto(soft[0], picture, 1, 0);
+        blurInto(soft[1], soft[0], 0, 1);
+        blurInto(glow[0], soft[1], 0.6, 0, 0.32); // only what is bright, then wider and wider
+        blurInto(glow[1], glow[0], 0, 0.8);
+        for (const r of [1, 1.3]) { blurInto(glow[0], glow[1], r, 0); blurInto(glow[1], glow[0], 0, r); }
+      }
+
+      // The droplet wobbles as it forms, then stretches a little as it falls.
+      const born = Math.max(0, t - 0.1), wobble = Math.exp(-born * 2.1);
+      u.drop.value.set(drop.x(t) * w, drop.y(t) * h, drop.size(t) * Math.min(w, h) * (0.6 + 0.4 * expoOut(ramp(t, 0.05, 0.7))));
+      u.shape.value.set(0.16 * wobble * Math.cos(born * 13) - 0.035 * smooth(ramp(t, 1.0, 1.7)), 0.07 * wobble * Math.sin(born * 17), 0.05 * smooth(ramp(t, 1.0, 1.6)));
+      u.t.value = t;
+      u.flash.value = lightning(t);
+      u.dim.value = 0.75 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
+      renderer.setRenderTarget(null);
+      renderer.render(finalScene, camera);
     },
     dispose() {
       canvas.removeEventListener("webglcontextlost", lost);
-      plain.material.dispose();
+      storm.dispose();
+      for (const x of [picture, ...soft, ...glow, blur.material, final.material]) x.dispose();
       renderer.dispose();
       renderer.forceContextLoss(); // hand the graphics memory back right away
     },
@@ -44,7 +165,7 @@ export async function createStage({ W, H, forced }) {
   const lost = () => { stage.failed = true; };
   canvas.addEventListener("webglcontextlost", lost);
 
-  await renderer.compileAsync(scene, camera);
+  await Promise.all([storm.marchScene, storm.scene, blurScene, finalScene].map((s) => renderer.compileAsync(s, camera)));
   if (!forced && speedTest() > TOO_SLOW) {
     stage.dispose();
     return null;
