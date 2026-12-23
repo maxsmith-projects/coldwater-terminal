@@ -136,7 +136,8 @@ export function createCity(renderer, W, H, dpr, small) {
   add(geometry, buildings);
 
   // ---------- Landmarks: Trinity Church, the columned facade, One World Trade ----------
-  // `lamp`: where a floodlight sits (height), how far it reaches, how strong it is.
+  // `lamp`: where a floodlight sits (height), how far it reaches, how strong it is, and
+  // what it lights: 0 the church's stone, 1 the facade's stone (warmer), 2 a lit church window, 3 a lit facade window.
   const parts = { position: [], normal: [], lamp: [] };
   const put = (g, x, y, z, lamp, turn = 0) => {
     const part = (g.index ? g.toNonIndexed() : g).rotateY(turn).translate(x, y, z), n = part.getAttribute("position").count;
@@ -147,7 +148,7 @@ export function createCity(renderer, W, H, dpr, small) {
   const block = (w, h, d, x, y, z, lamp) => put(new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, lamp);
   const spike = (r, h, x, y, z, sides, lamp) => put(new THREE.ConeGeometry(r, h, sides).toNonIndexed(), x, y + h / 2, z, lamp, Math.PI / sides);
   // Trinity: a square tower with buttresses and corner pinnacles, an octagonal spire, a low nave.
-  const T = CHURCH, low = [0, 26, 4.2], high = [38, 40, 5.0];
+  const T = CHURCH, low = [0, 26, 4.2, 0], high = [38, 40, 5.0, 0];
   block(13, 44, 13, T, 0, 0, low);
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     block(3, 41, 3, T + sx * 6.6, 0, sz * 6.6, low);
@@ -155,37 +156,66 @@ export function createCity(renderer, W, H, dpr, small) {
   }
   spike(6.4, 48, T, 44, 0, 8, high);
   block(0.5, 5, 0.5, T, 91, 0, high); block(0.5, 0.5, 2.6, T, 93.4, 0, high);
-  block(46, 17, 22, T - 29, 0, 0, [0, 14, 0.7]);
-  block(0.6, 9, 2.6, T + 6.4, 17, 0, [0, 1, 9]); spike(1.8, 4, T + 5.6, 26, 0, 4, [0, 1, 9]); // its tall window
-  // The facade: steps, six tall columns, a deep beam and a triangular pediment, facing the street.
-  const F = -35, front = 10.5, warm = [7, 13, 3.4];
-  block(56, 7, 26, F, 0, front + 13.5, [0, 3, 0.8]);
-  for (let i = 0; i < 5; i++) block(48, 1.3 * (i + 1), 4.2 - i * 0.8, F, 0, front - 2.1 + i * 0.4, [0, 5, 0.9]);
-  block(56, 30, 20, F, 7, front + 16, [7, 24, 0.55]);
+  block(46, 17, 22, T - 29, 0, 0, [0, 14, 0.7, 0]);
+  block(0.6, 9, 2.6, T + 6.4, 17, 0, [0, 1, 1, 2]); spike(1.8, 4, T + 5.6, 26, 0, 4, [0, 1, 1, 2]); // its tall window
+  // The facade: a staircase, six tall columns with warm light behind them, a deep beam with
+  // small teeth under it, and a triangular pediment. It faces the street.
+  const F = -35, front = 10.5, columnLight = [7.5, 11, 4.2, 1], ends = F + 28;
+  block(56, 6, 26, F, 0, front + 13.5, [0, 3.2, 1.5, 1]);
+  block(57, 0.9, 27.4, F, 6, front + 13.5, [5, 2, 1.6, 1]);                                   // ledge on top of the base
+  for (let i = 0; i < 6; i++) block(46, 1.15 * (i + 1), 4.6 - i * 0.7, F, 0, front - 2.1 + i * 0.35, [0, 4, 1.5, 1]);
+  block(56, 30, 19, F, 7, front + 16.5, [7, 15, 0.9, 1]);
   for (let i = 0; i < 6; i++) {
-    const x = F - 22.5 + i * 9;
-    put(new THREE.CylinderGeometry(1.45, 1.7, 22, 28), x, 19, front + 2.6, warm);
-    block(4.2, 1.2, 4.2, x, 7, front + 2.6, warm); block(4.2, 1.4, 4.2, x, 29.6, front + 2.6, [26, 5, 2.4]);
+    const x = F - 22.5 + i * 9, z = front + 2.6;
+    put(new THREE.CylinderGeometry(1.35, 1.65, 21.4, 32), x, 19.3, z, columnLight);
+    block(4.3, 0.8, 4.3, x, 6.9, z, columnLight); put(new THREE.CylinderGeometry(1.95, 2.1, 0.9, 24), x, 8.15, z, columnLight);
+    put(new THREE.CylinderGeometry(2.3, 1.4, 1.5, 24), x, 30.6, z, [28, 4, 3.4, 1]); block(4.6, 0.7, 4.6, x, 31.3, z, [30, 3, 3, 1]);
+    if (i < 5) block(5.6, 19, 0.3, x + 4.5, 8.4, front + 6.9, [8, 1, 1, 3]);                  // tall windows between the columns
   }
-  block(56, 5, 8, F, 31, front + 4.4, [30, 6, 1.7]);
+  block(56, 4.4, 8, F, 32, front + 4.4, [31, 5, 2.0, 1]);
+  for (let i = 0; i < 38; i++) block(0.75, 0.8, 0.7, F - 27 + i * 1.46, 35.6, front - 0.1, [35, 2, 2.6, 1]);
+  block(58, 0.8, 9.6, F, 36.4, front + 4.2, [35.5, 3, 2.2, 1]);
   const gable = new THREE.Shape([[-28, 0], [28, 0], [0, 10.5]].map(([x, y]) => new THREE.Vector2(x, y)));
-  put(new THREE.ExtrudeGeometry(gable, { depth: 7, bevelEnabled: false }), F, 36, front + 0.9, [36, 7, 2.0]);
+  put(new THREE.ExtrudeGeometry(gable, { depth: 7, bevelEnabled: false }), F, 37.2, front + 0.9, [37, 6, 2.4, 1]);
+  // The side wall we pass: flat pilasters and two warm lanterns, so it isn't a blank slab.
+  for (let i = 0; i < 5; i++) block(0.7, 5.2, 1.5, ends + 0.2, 0.4, front + 2 + i * 5.6, [0, 3.2, 2.0, 1]);
+  for (let i = 0; i < 2; i++) block(0.5, 1.1, 0.5, ends + 0.6, 3.1, front + 4.8 + i * 11.2, [0, 1, 1, 3]);
+
   const stone = new THREE.BufferGeometry();
-  for (const [name, values] of Object.entries(parts)) stone.setAttribute(name, new THREE.Float32BufferAttribute(values, 3));
+  for (const [name, values] of Object.entries(parts)) stone.setAttribute(name, new THREE.Float32BufferAttribute(values, name === "lamp" ? 4 : 3));
   add(stone, material(/* glsl */ `
-    attribute vec3 lamp; varying vec3 vWorld, vNormal, vLamp;
+    attribute vec4 lamp; varying vec3 vWorld, vNormal; varying vec4 vLamp;
     void main() { vWorld = position; vNormal = normal; vLamp = lamp; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
-    varying vec3 vWorld, vNormal, vLamp;
+    varying vec3 vWorld, vNormal; varying vec4 vLamp;
+    // Stone blocks: raised in the middle, with dark, worn joints between them.
+    float blocks(vec2 p, vec2 size, out float id) {
+      p.x += step(0.5, fract(p.y / size.y * 0.5)) * size.x * 0.5;
+      vec2 g = p / size, f = abs(fract(g) - 0.5) * size, w = max(fwidth(p), vec2(0.02)); id = hash2(floor(g));
+      vec2 e = smoothstep(vec2(0.0), vec2(0.07) + w, size * 0.5 - f);
+      return mix(0.5 + 0.5 * e.x * e.y, 0.95, clamp(max(w.x / size.x, w.y / size.y) * 3.0, 0.0, 1.0)); // far away, joints blend into the stone
+    }
     void main() {
       vec3 n = normalize(vNormal), toEye = normalize(eye - vWorld);
+      float facade = step(0.5, vLamp.w) * step(vLamp.w, 1.5), id;
+      vec2 wall = abs(n.y) > 0.7 ? vWorld.xz : vec2(abs(n.x) > abs(n.z) ? vWorld.z : vWorld.x, vWorld.y);
+      bool round = abs(n.x * n.z) > 0.02 && abs(n.y) < 0.2;
+      // Texture: joints, stains running down with the rain, and fine grain.
+      float joint = round ? 1.0 : blocks(wall, facade > 0.5 ? vec2(2.7, 1.2) : vec2(3.0, 1.5), id);
+      float stain = 0.62 + 0.5 * noise2(vec2(wall.x * 1.3, wall.y * 0.16)) * (0.6 + 0.6 * noise2(wall * 0.6));
+      float grain = 0.86 + 0.28 * noise2(wall * 7.0), stone = joint * stain * grain * (round ? 1.0 : 0.88 + 0.2 * id);
+      float flute = round ? 0.32 + 0.68 * pow(0.5 + 0.5 * cos(atan(n.z, n.x + 1e-4) * 20.0), 0.7) : 1.0; // grooves in the columns
+      // Floodlights at the foot of each part: bright pools that die away quickly going up.
       float up = max(0.0, vWorld.y - vLamp.x), flood = exp(-up / vLamp.y) * vLamp.z;
-      float facing = 0.1 + 0.9 * max(0.0, dot(n, normalize(vec3(0.34, -0.25, -0.9)))); // floodlights stand in the street
-      float flute = 1.0 - 0.6 * step(0.02, abs(n.x * n.z)) * step(abs(n.y), 0.2) * (0.5 + 0.5 * cos(atan(n.z, n.x + 1e-4) * 20.0)); // grooves in the columns
-      vec2 brick = vec2(vWorld.x + vWorld.z + step(0.5, fract(vWorld.y / 3.0)) * 1.3, vWorld.y) / vec2(2.6, 1.5);
-      float grain = 0.86 + 0.14 * hash2(floor(brick)) + 0.1 * noise2(brick * 3.0) - 0.16 * step(0.955, max(fract(brick.x) * 0.98, fract(brick.y)));
-      vec3 c = mix(ICE, FROST, 0.35) * flood * facing * flute * grain * 0.32 + NAVY * 0.12 * grain;
-      c += ICE * 0.10 * pow(1.0 - max(0.0, dot(n, toEye)), 3.0) * (0.3 + flood * 0.3);
-      c += mix(ICE, FROST, 0.6) * step(9.0, vLamp.z) * 0.75;                             // the church's window
+      float pools = mix(1.0, 0.35 + 1.0 * pow(0.5 + 0.5 * cos(wall.x * 6.2832 / 5.6 + 1.2), 2.0), facade * (round ? 0.0 : 1.0) * exp(-up / 9.0));
+      float facing = 0.1 + 0.9 * max(0.0, dot(n, normalize(vec3(0.42, -0.2, -0.88))));
+      vec3 lampColor = mix(mix(ICE, FROST, 0.4), vec3(1.0, 0.7, 0.42), facade * 0.72);
+      vec3 c = lampColor * flood * pools * facing * flute * stone * 0.27 + (NAVY * 0.16 + TEAL * 0.05) * stone;
+      c += ICE * 0.09 * pow(1.0 - max(0.0, dot(n, toEye)), 3.0) * joint;                       // wet edges catch the sky
+      if (vLamp.w > 1.5) c = mix(ICE, FROST, 0.6) * 0.75;
+      if (vLamp.w > 2.5) { // a glowing window: panes, brighter toward the floor
+        vec2 pane = abs(fract(vec2(wall.x / 1.4, vWorld.y / 2.4)) - 0.5);
+        c = vec3(1.0, 0.72, 0.44) * (0.28 + 0.75 * exp(-up / 7.0)) * (1.0 - 0.75 * step(0.44, max(pane.x, pane.y)));
+      }
       gl_FragColor = vec4(haze(c, vWorld), 1.0);
     }`));
 

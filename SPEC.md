@@ -410,6 +410,12 @@ These were documented so the first build left room for them. The heatmap, yield 
 - **Safety:** any error in the intro removes it. If `intro.js` hasn't started within 3 seconds, the cover lifts by itself.
 - Files: `js/intro.js`, the script in `index.html`'s `<head>`, and the "Opening intro" block in `styles.css`.
 
+### 3D opening intro (in progress, branch `intro-3d`)
+A 12-second Three.js film replaces the intro above on devices that can run it; the 2D one stays as the fallback. Built so far: storm, Wall Street. Notes for the steps still to come:
+- **Underwater (step 4):** plenty going on: the whale, floating ticker labels and small charts drifting by, the S&P candles rising like coral. Stop for review afterwards.
+- **Ending (step 5):** the camera sinks toward the seafloor and COLDWATER TERMINAL settles at the bottom, formed from the whale's lines and particles, then fades into the dashboard. Readable for at least 2 seconds.
+- **Polish (step 6):** vary the rooflines in the high city view and make the East River easier to see; stop rooftop labels hiding behind towers; focus blur on the dive.
+
 ### Compare view
 - Pick two tickers and overlay them on one chart, both rebased to 100 at the start of the range so different price levels compare fairly. It uses the same 1M/6M/1Y toggle.
 - **Why it's easy to add later:** the 1-year history is already in `market.json`, and `lineChart(el, series[])` already accepts more than one series. The feature is one new file, `js/views/compareView.js`, plus a pair of ticker dropdowns and one line in the view registry. A "Compare with…" button could also be added to the detail panel.
