@@ -70,9 +70,9 @@ const FACADE = /* glsl */ `
       // Stone piers between the window columns, catching light from the street far below.
       float bay = abs(fract(vUv.x / 7.0) - 0.5) * 7.0, soften = fwidth(vUv.x), pier = smoothstep(3.22 - soften, 3.22 + soften, bay) * close;
       float street = exp(-vWorld.y / 15.0), high = exp(-vWorld.y / 60.0);
-      float lines = abs(fract(vUv.y / 3.5) - 0.06) * 3.5, soft2 = fwidth(vUv.y), wide = smoothstep(120.0, 420.0, eye.y);
+      float lines = abs(fract(vUv.y / 3.5) - 0.06) * 3.5, soft2 = fwidth(vUv.y);
       float grain = 0.7 + 0.6 * noise2(vUv * vec2(2.2, 0.35) + seed) * close;                     // weathered stone
-      c += (TEAL * 0.55 + ICE * 0.14) * street * (0.25 + 0.55 * pier) * grain * (1.0 + 2.6 * wide * core) + TEAL * 0.12 * high * (0.35 + pier) * grain;
+      c += (TEAL * 0.55 + ICE * 0.14) * street * (0.25 + 0.55 * pier) * grain + TEAL * 0.12 * high * (0.35 + pier) * grain;
       c += ICE * 0.03 * close * (1.0 - smoothstep(0.09 - soft2, 0.09 + soft2, lines));   // floor lines
       // Fine lit corners, and a crown that glows softly in the building's data color.
       float w = max(0.12, fwidth(vUv.x) * 1.0), side = min(vUv.x, vSize.x - vUv.x);
@@ -362,8 +362,9 @@ export function createCity(renderer, W, H, dpr, small, eyeAt) {
         float core = exp(-dot(p, p) / 130000.0), far = smoothstep(120.0, 420.0, eye.y);
         vec2 lane = vec2(gx, p.y) / 6.5, spot = floor(lane); float w3 = max(0.09, fwidth(p.x) / 6.5);
         float cars = step(0.62, hash2(spot + 3.0)) * (1.0 - smoothstep(w3 * 0.5, w3 * 1.5, length(fract(lane) - 0.3 - 0.4 * vec2(hash2(spot), hash2(spot + 9.0))))) * far; // headlights, as sparks
-        c = NAVY * 0.1 + (ICE * 0.22 + TEAL * 0.45) * roads * traffic * smoothstep(0.0, 40.0, inside) * (0.55 + (1.0 + 2.8 * far) * core);
-        c += FROST * roads * cars * (0.5 + 1.8 * core);
+        // The same dark, wet asphalt from every height: only a faint sheen, never a lit-up road.
+        c = NAVY * 0.1 + (TEAL * 0.17 + ICE * 0.012) * roads * traffic * smoothstep(0.0, 40.0, inside) * (0.6 + 0.4 * core);
+        c += mix(ICE, FROST, 0.5) * roads * cars * (0.3 + 0.7 * core);
         // Close up: dark asphalt, wet everywhere, with still puddles.
         if (wet > 0.0) {
           float puddle = smoothstep(0.42, 0.6, noise2(p * 0.21 + 3.0) * 0.65 + noise2(p * 0.9) * 0.35);
