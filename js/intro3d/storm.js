@@ -7,14 +7,15 @@ import { random, ramp, smooth as ease } from "../intro.js";
 
 const BASE = 1000, TOP = 2000; // height of the cloud layer
 
-// Two soft flickers and a faint third: [time, strength]. Never a rapid strobe.
+// Two soft flickers and a faint third: [time, strength]. For people sensitive to flashing, never
+// more than two in any second, and each is a single pulse. The first one has the bolt.
 const FLASHES = [[0.62, 1], [1.12, 0.6], [1.72, 0.32]];
-// Each flash is quick to rise and slow to die, with one gentle after-pulse.
+// Each flash is quick to rise and slow to die.
 export function lightning(t) {
   return FLASHES.reduce((sum, [at, power]) => {
     const d = t - at;
     if (d < 0) return sum;
-    return sum + power * ease(Math.min(1, d / 0.13)) * (Math.exp(-d * 6) + 0.35 * Math.exp(-(((d - 0.2) / 0.08) ** 2)));
+    return sum + power * ease(Math.min(1, d / 0.13)) * Math.exp(-d * 5);
   }, 0);
 }
 
@@ -103,11 +104,11 @@ export function createStorm(renderer, W, H, dpr, small) {
   });
   layer.renderOrder = 10;
 
-  const bolt = small ? null : makeBolt(uniforms.bolt.value);
+  const bolt = makeBolt(uniforms.bolt.value);
   const marchScene = new THREE.Scene(), scene = new THREE.Scene();
   marchScene.add(march);
   scene.add(layer);
-  if (bolt) scene.add(bolt);
+  scene.add(bolt);
 
   return {
     scene, marchScene,
@@ -120,18 +121,17 @@ export function createStorm(renderer, W, H, dpr, small) {
       uniforms.mist.value = 0.045 * ease(ramp(t, 1.1, 1.65)) * (1 - ease(ramp(t, 1.65, 2.3)));
       uniforms.eye.value.copy(camera.position);
       uniforms.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-      if (bolt) {
-        const d = t - FLASHES[0][0];
-        bolt.visible = d > 0 && d < 0.6;
-        bolt.material.uniforms.power.value = ease(Math.min(1, d / 0.08)) * Math.exp(-d * 7) * (1 - ease(ramp(d, 0.35, 0.6)));
-        bolt.material.uniforms.reach.value = ramp(d, 0, 0.1);
-      }
+      // The bolt strikes down, holds long enough to be seen, then dies away.
+      const d = t - FLASHES[0][0];
+      bolt.visible = d > 0 && d < 0.8;
+      bolt.material.uniforms.power.value = ease(Math.min(1, d / 0.08)) * (1 - ease(ramp(d, 0.22, 0.8))) * 0.8;
+      bolt.material.uniforms.reach.value = ramp(d, 0, 0.1);
       renderer.setRenderTarget(target);
       renderer.clear();
       renderer.render(marchScene, camera);
     },
     dispose() {
-      for (const x of [noise, target, march.material, layer.material, bolt?.material, bolt?.geometry]) x?.dispose();
+      for (const x of [noise, target, march.material, layer.material, bolt.material, bolt.geometry]) x.dispose();
     },
   };
 }
@@ -171,7 +171,8 @@ function makeBolt(center) {
       void main() {
         vec4 a = modelViewMatrix * vec4(position, 1.0), b = modelViewMatrix * vec4(other, 1.0);
         vec2 along = normalize(b.xy - a.xy + 1e-5);
-        a.xy += vec2(-along.y, along.x) * info.y * 2.6;
+        float wide = sign(info.y) * max(abs(info.y) * 2.6, -a.z * 0.0012); // never thinner than a pixel, or twigs break into dots
+        a.xy += vec2(-along.y, along.x) * wide;
         side = info.x; at = info.z;
         gl_Position = projectionMatrix * a;
       }`,
