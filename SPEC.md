@@ -411,14 +411,16 @@ These were documented so the first build left room for them. The heatmap, yield 
 - **Safety:** any error in the intro removes it. If `intro.js` hasn't started within 3 seconds, the cover lifts by itself.
 - Files: `js/intro.js`, the script in `index.html`'s `<head>`, and the "Opening intro" block in `styles.css`.
 
-### 3D opening intro (built on branch `intro-3d`, not live yet)
+### 3D opening intro
 A 12-second real-time Three.js film. It replaces the 2D intro above on devices that can run it; the 2D one is the automatic fallback. When it plays, skipping, and "reduce motion" work exactly as described above, and there is also a "Skip ›" button.
-- **Story (one camera move, no cuts):** storm and droplet (0–2s), Lower Manhattan and Wall Street (2–5s), slow-motion splash (5–6s), underwater with the data whale (6–8.1s), the whale's lines and particles become the name on the seafloor (8.1–9.3s), the name fully sharp (9.3–11.35s), fade into the dashboard (ends at 12.1s). The timings of the ending are `TIMES` in `js/intro3d/shared.js`.
+- **Story (one camera move, no cuts):** storm and droplet (0–2s), Lower Manhattan and Wall Street (2–5s), slow-motion splash (5–6s), underwater with the data whale (6–8.1s), the whale's lines and particles become the name on the seafloor (8.1–9.3s), the name fully sharp (9.3–11.35s), fade into the dashboard (ends at 12.4s). The timings of the ending are `TIMES` in `js/intro3d/shared.js`.
 - **3D or 2D:** `index.html` tries 3D unless the device lacks WebGL2, is saving data, is on 2G/3G, or reports under 4 GB of memory or 4 processor cores. `js/intro.js` then gives the 3D files 0.8 seconds to arrive, and a quick speed test must pass. Otherwise the 2D intro plays, and it never switches midway. If the graphics crash, the dashboard appears.
+- **A smooth start:** the film's clock waits at zero, behind the dark cover, until every scene is prepared (0.6 seconds at most). That way no heavy work lands in the middle of the film.
+- **Smooth camera:** all camera paths use `fluid()` in `shared.js`, which rounds off every key so speeding up and braking are gradual. Use it for any new path.
 - **Real data:** rooftop labels and building colors use the day's change. The whale has 86 contour lines, one per ticker, bent by its 1-year price history. The S&P 500's weekly candles grow as coral, and the seafloor's slopes are the 2D intro's depth chart. Green and red are only ever used for data. If the data is late, there are no labels and the candles use a sample shape.
 - **Floating tickers show the 30-day change, not the day's,** so the number always matches the line's color. Both use `recentValues()`, the same 30 calendar days as the site's cards. Rates show it in basis points.
 - **Three.js is pinned to 0.185.1,** the last version with official minified files (newer ones would download about 350 KB instead of 155 KB). To change it, update both addresses and both checksums in `index.html`.
-- **Size:** about 205 KB compressed (155 KB Three.js, 50 KB scenes), downloaded only when the 3D intro may play. Everything is drawn by code: no models, pictures or video.
+- **Size:** about 206 KB compressed (155 KB Three.js, 52 KB scenes), downloaded only when the 3D intro may play. Everything is drawn by code: no models, pictures or video.
 - **Testing:** `?intro=3d` or `?intro=2d` picks a version, and `?intro=3d&at=7.5` holds the film still at 7.5 seconds.
 - **Files:** `js/intro3d/`: `stage.js` (camera, droplet, speed test, final image), `shared.js`, `storm.js`, `city.js`, `splash.js`, `ocean.js`, `whale.js`, `name.js`. A new file must also be added to the download list in `index.html`.
 - **Still to test:** a real phone, and Safari.
