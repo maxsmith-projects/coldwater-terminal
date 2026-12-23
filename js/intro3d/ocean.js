@@ -1,0 +1,371 @@
+// Scene 4: the deep. y = 0 is the surface and the seafloor is at y = -52. The camera looks
+// north (toward negative z) and sinks the whole time. In front of it: the data whale, small
+// charts and tickers drifting by, jellyfish-like orbs, and on the seafloor the S&P 500's
+// weekly candles, growing like coral. The seafloor's two slopes are the depth chart: the
+// sizes of the S&P's up days on the left and down days on the right.
+
+import { THREE, COMMON, UP, DOWN, labelOf, signOf, screenPass, curve } from "./shared.js";
+import { ramp, smooth, makeChart } from "../intro.js";
+import { formatChange } from "../format.js";
+import { createWhale } from "./whale.js";
+
+const FLOOR = -52, REACH = 62; // how far the candles and slopes stretch to each side
+
+// Shared by everything underwater: the water's color in any direction, how things fade
+// into it with distance, and the dancing light pattern (caustics).
+const WATER = (small) => /* glsl */ `
+  uniform vec3 eye; uniform float time, deep;
+  vec3 waterAt(vec3 dir) {
+    float up = dir.y * 0.5 + 0.5;
+    vec3 c = mix(NAVY * 0.28, TEAL * 0.62, smoothstep(0.1, 0.62, up));
+    c = mix(c, vec3(0.022, 0.23, 0.32), smoothstep(0.52, 0.95, up));
+    return c * mix(0.84, 0.5, deep);
+  }
+  vec3 murk(vec3 c, vec3 p) {
+    float d = distance(p, eye);
+    c *= exp(-d * vec3(0.012, 0.004, 0.003));                         // water takes red light away first
+    return mix(c, waterAt(normalize(p - eye)), 1.0 - exp(-pow(d / 74.0, 1.7)));
+  }
+  float caustics(vec2 p) {
+    // Two moving nets of light; where they cross, it is brightest.
+    float t = time * 0.5, sum = 1.0;
+    for (int i = 0; i < ${small ? 1 : 2}; i++) {
+      vec2 q = p * (${small ? "1.6" : "1.0"} + 0.7 * float(i)) + float(i) * 5.3;
+      q += 0.55 * vec2(sin(q.y * 1.3 + t), cos(q.x * 1.2 - t * 0.9)) + 0.3 * vec2(sin(q.y * 2.7 - t * 1.3), cos(q.x * 2.9 + t));
+      float ridge = 1.0 - abs(2.0 * noise2(q * 1.15 + vec2(t * 0.2, 0.0)) - 1.0);
+      sum *= mix(0.3, 1.5, pow(ridge, 5.0));
+    }
+    return min(sum, 2.0);
+  }
+`;
+
+// The whale's path, coming out of the haze on the left and gliding past.
+const swimX = curve([[5.8, -46], [6.6, -25], [7.4, -5], [8.2, 7], [9.2, 21], [12, 52]]);
+const swimY = curve([[5.8, -23], [6.6, -19.5], [7.4, -17], [8.2, -20], [9.2, -25], [12, -33]]);
+const swimZ = curve([[5.8, -66], [6.6, -50], [7.4, -39], [8.2, -40], [9.2, -47], [12, -60]]);
+
+export function createOcean(H, dpr, small) {
+  const scene = new THREE.Scene(), trash = [];
+  const time = { value: 0 }, eye = { value: new THREE.Vector3() }, deep = { value: 0 }, scale = { value: 1 }, unproject = { value: new THREE.Matrix4() };
+  const water = { time, eye, deep, scale }, code = COMMON + WATER(small);
+  const add = (geometry, vertexShader, fragmentShader, uniforms = {}, options = {}, order = 0, Kind = THREE.Mesh) => {
+    const material = new THREE.ShaderMaterial({ vertexShader: COMMON + vertexShader, fragmentShader: code + fragmentShader, uniforms: { ...water, ...uniforms }, ...options });
+    const mesh = new Kind(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    trash.push(geometry, material);
+    scene.add(mesh);
+    return mesh;
+  };
+  const glowing = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+  const instanced = (base, count, attributes) => {
+    const g = new THREE.InstancedBufferGeometry();
+    for (const name of ["position", "normal", "uv"]) if (base.getAttribute(name)) g.setAttribute(name, base.getAttribute(name));
+    g.setIndex(base.index);
+    for (const [name, values, n] of attributes) g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(values), n));
+    g.instanceCount = count;
+    return g;
+  };
+  let seed = 3;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, between = (a, b) => a + rnd() * (b - a);
+
+  // ---------- Open water, and rays of light coming down from the surface ----------
+  const RAYS = /* glsl */ `
+    // Rays run parallel to the light, so on screen they fan out from the point it comes from.
+    float rays(vec3 dir) {
+      vec3 sun = normalize(vec3(-0.18, 1.0, -0.42)), a = normalize(cross(sun, vec3(0.0, 0.0, 1.0))), b = cross(sun, a);
+      float turn = atan(dot(dir, a), dot(dir, b)), near = dot(dir, sun);
+      float r = noise2(vec2(turn * 7.0, time * 0.22)) * 0.6 + noise2(vec2(turn * 19.0 + 4.0, time * 0.35)) * 0.4;
+      return pow(smoothstep(0.36, 0.84, r), 1.9) * smoothstep(-0.35, 0.75, near);
+    }`;
+  const LOOK = "uniform mat4 unproject; vec3 look() { vec4 far = unproject * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); return normalize(far.xyz / far.w - eye); }";
+  const back = screenPass(WATER(small) + RAYS + LOOK + /* glsl */ `void main() {
+      vec3 dir = look(), c = waterAt(dir);
+      c += (ICE * 0.24 + TEAL * 0.6) * rays(dir) * mix(1.0, 0.55, deep);
+      gl_FragColor = vec4(c, 1.0);
+    }`, { ...water, unproject });
+  back.renderOrder = -10;
+  const front = screenPass(WATER(small) + RAYS + LOOK + /* glsl */ `void main() {
+      gl_FragColor = vec4((ICE * 0.05 + TEAL * 0.22) * rays(look()) * mix(1.0, 0.5, deep), 1.0); // a little in front of everything, too
+    }`, { ...water, unproject }, { ...glowing });
+  front.renderOrder = 20;
+  trash.push(back.material, front.material);
+  scene.add(back, front);
+
+  // ---------- Seafloor ----------
+  const floor = new THREE.PlaneGeometry(300, 190, small ? 90 : 150, small ? 50 : 84).rotateX(-Math.PI / 2).translate(0, 0, -55);
+  let slopes = null;
+  const wave = (x, z) => Math.sin(x * 0.07 + 1) * Math.cos(z * 0.09) * 1.3 + Math.sin(x * 0.19 + z * 0.13) * 0.5;
+  function heightAt(x, z) {
+    let h = wave(x, z);
+    if (slopes) { // the depth chart, as two hillsides rising away from the middle
+      const side = x < 0 ? slopes.bids : slopes.asks, at = Math.min(0.999, Math.abs(x) / 96) * (side.length - 1), k = Math.floor(at);
+      const step = side[k] + (side[k + 1] - side[k]) * smooth(smooth(at - k));
+      h += step * 21 * smooth(ramp(z, 24, -20)) + step * 5;
+    }
+    return FLOOR + h;
+  }
+  add(floor, /* glsl */ `varying vec3 vWorld, vNormal; void main() { vWorld = position; vNormal = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+    varying vec3 vWorld, vNormal;
+    void main() {
+      vec3 n = normalize(vNormal);
+      float sand = 0.75 + 0.35 * noise2(vWorld.xz * 1.7) + 0.12 * sin(vWorld.x * 2.2 + 3.0 * noise2(vWorld.xz * 0.3));
+      vec3 c = (TEAL * 0.24 + NAVY * 0.12) * sand * (0.35 + 0.65 * n.y);
+      c += (ICE * 0.34 + TEAL * 0.4) * caustics(vWorld.xz * 0.2) * n.y * ${small ? "0.4" : "0.62"};
+      // Height lines, like a depth map: fine, and tinted by their side of the depth chart.
+      float level = vWorld.y / 1.5, w = fwidth(level), line = 1.0 - smoothstep(w * 0.6, w * 1.7, abs(fract(level + 0.5) - 0.5));
+      vec3 tint = mix(ICE * 0.5, vWorld.x < 0.0 ? ${vec(UP)} : ${vec(DOWN)}, 0.55 * smoothstep(8.0, 34.0, abs(vWorld.x)));
+      c += tint * line * 0.5 * smoothstep(0.9, 0.3, w) * smoothstep(${(FLOOR + 1.5).toFixed(1)}, ${(FLOOR + 5).toFixed(1)}, vWorld.y);
+      gl_FragColor = vec4(murk(c, vWorld), 1.0);
+    }`);
+
+  // ---------- Candles, as coral ----------
+  const candles = add(new THREE.InstancedBufferGeometry(), /* glsl */ `
+    attribute vec3 at, tint; attribute vec4 span; uniform float time, grown; varying vec3 vWorld, vTint, vNormal; varying vec2 vAt; varying float vStem;
+    void main() {
+      float grow = smoothstep(0.0, 1.0, clamp(grown * 1.7 - span.w * 0.7, 0.0, 1.0)); // from the middle outward
+      float y = mix(span.x, span.y, position.y) * grow, stem = step(span.z, 0.5);
+      // Bodies are slightly pinched at both ends, so they look grown, not built.
+      float wide = span.z * (stem > 0.5 ? 1.5 - 0.8 * position.y : mix(0.72, 1.0, pow(sin(clamp(position.y, 0.0, 1.0) * 3.14159), 0.4))) * (0.4 + 0.6 * grow);
+      vec3 p = at + vec3(position.x * wide, y, position.z * wide);
+      float sway = y * y * 0.0021;
+      p.x += sin(time * 0.95 + at.x * 0.13) * sway; p.z += cos(time * 0.8 + at.x * 0.21) * sway * 0.6;
+      vWorld = p; vTint = tint; vNormal = normal; vAt = vec2(position.x, position.y); vStem = stem;
+      gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+    }`, /* glsl */ `
+    varying vec3 vWorld, vTint, vNormal; varying vec2 vAt; varying float vStem;
+    void main() {
+      vec3 n = normalize(vNormal), toEye = normalize(eye - vWorld);
+      float edge = pow(1.0 - abs(dot(n, toEye)), 1.5), veins = 0.72 + 0.42 * noise2(vec2(vAt.x * 5.0 + vWorld.x, vWorld.y * 0.9 - time * 0.5));
+      float ribs = 0.62 + 0.38 * pow(0.5 + 0.5 * cos(atan(n.z, n.x + 1e-4) * 9.0), 1.5);          // grooves, like tube coral
+      vec3 c = vTint * mix((0.4 + 0.75 * smoothstep(0.0, 1.0, vAt.y)) * veins * ribs + 0.9 * edge, 0.7, vStem);
+      c += vTint * caustics(vWorld.xy * 0.3) * 0.22 * (1.0 - vStem);
+      gl_FragColor = vec4(murk(c, vWorld), 1.0);
+    }`, { grown: { value: 0 } });
+  const stalk = new THREE.CylinderGeometry(0.5, 0.5, 1, small ? 6 : 9, small ? 5 : 9).translate(0, 0.5, 0);
+  trash.push(stalk);
+
+  // Branching coral around the candles' feet. It carries no data, so it stays in the water's own colors.
+  const branches = { position: [], normal: [], index: [] };
+  (function branch(x, y, z, lean, turn, long, wide, left) {
+    const dx = Math.sin(lean) * Math.cos(turn), dy = Math.cos(lean), dz = Math.sin(lean) * Math.sin(turn), first = branches.position.length / 3;
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 5; j++) {
+      const a = (j / 5) * Math.PI * 2, r = wide * (i ? 0.72 : 1);
+      branches.position.push(x + dx * long * i + Math.cos(a) * r, y + dy * long * i, z + dz * long * i + Math.sin(a) * r);
+      branches.normal.push(Math.cos(a), 0.25, Math.sin(a));
+      if (!i) { const k = first + j, n = first + ((j + 1) % 5); branches.index.push(k, k + 5, n, n, k + 5, n + 5); }
+    }
+    if (left) for (let i = 0; i < 3; i++) branch(x + dx * long, y + dy * long, z + dz * long, lean * 0.55 + between(0.25, 0.6), turn + i * 2.1 + between(-0.4, 0.4), long * between(0.66, 0.86), wide * 0.78, left - 1);
+  })(0, 0, 0, 0.05, 0, 0.8, 0.15, 3);
+  const coral = new THREE.BufferGeometry();
+  coral.setAttribute("position", new THREE.Float32BufferAttribute(branches.position, 3));
+  coral.setAttribute("normal", new THREE.Float32BufferAttribute(branches.normal, 3));
+  coral.setIndex(branches.index);
+  trash.push(coral);
+  const tufts = Array.from({ length: small ? 34 : 90 }, (_, i) => {
+    const x = between(-1, 1) * (small ? 34 : 60);
+    return [x, between(-74, i % 4 ? -52 : -34), between(1.1, 2.9), between(0, 6.28)];
+  }).filter(([x, z]) => z < -48 || Math.abs(x) > 13); // the middle stays clear for the name
+  const reef = add(instanced(coral, tufts.length, [["at", tufts.flatMap(([x, z, s, a]) => [x, 0, z, s]), 4], ["turn", tufts.map((p) => p[3]), 1]]), /* glsl */ `
+    attribute vec4 at; attribute float turn; uniform float time; varying vec3 vWorld, vNormal; varying float vUp;
+    void main() {
+      mat2 r = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)); vec3 p = position * at.w; p.xz = r * p.xz;
+      p.x += sin(time * 0.9 + turn * 3.0) * position.y * position.y * 0.035;
+      vWorld = p + at.xyz; vNormal = vec3(r * normal.xz, normal.y).xzy; vUp = position.y;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    }`, /* glsl */ `
+    varying vec3 vWorld, vNormal; varying float vUp;
+    void main() {
+      vec3 n = normalize(vNormal); float edge = pow(1.0 - abs(dot(n, normalize(eye - vWorld))), 2.0), tip = smoothstep(0.7, 2.6, vUp);
+      vec3 c = TEAL * (0.1 + 0.3 * max(0.0, n.y + 0.4 * n.x)) + (TEAL * 0.6 + ICE * 0.12) * edge + ICE * 0.34 * tip * tip;
+      gl_FragColor = vec4(murk(c, vWorld), 1.0);
+    }`);
+
+  // ---------- Jellyfish-like orbs ----------
+  const bell = { position: [], normal: [], index: [] };
+  for (let i = 0; i <= 9; i++) for (let j = 0; j <= 18; j++) {
+    const a = (i / 9) * 1.75, b = (j / 18) * Math.PI * 2, r = Math.sin(a) * (i > 7 ? 0.97 : 1), k = i * 19 + j;
+    bell.position.push(Math.cos(b) * r, Math.cos(a) * 0.82, Math.sin(b) * r); bell.normal.push(Math.cos(b) * Math.sin(a), Math.cos(a), Math.sin(b) * Math.sin(a));
+    if (i < 9 && j < 18) bell.index.push(k, k + 1, k + 19, k + 1, k + 20, k + 19);
+  }
+  for (let j = 0; j < 9; j++) { // tentacles: thin ribbons hanging from the rim
+    const b = (j / 9) * Math.PI * 2, r = j % 3 ? 0.86 : 0.3, first = bell.position.length / 3;
+    for (let i = 0; i <= 10; i++) for (const side of [-1, 1]) {
+      bell.position.push(Math.cos(b) * r - Math.sin(b) * side * 0.03, -0.1 - (i / 10) * (j % 3 ? 2.3 : 3.1), Math.sin(b) * r + Math.cos(b) * side * 0.03); bell.normal.push(0, 0, 0);
+      if (i < 10 && side < 0) { const k = first + i * 2; bell.index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+  }
+  const orb = new THREE.BufferGeometry();
+  orb.setAttribute("position", new THREE.Float32BufferAttribute(bell.position, 3));
+  orb.setAttribute("normal", new THREE.Float32BufferAttribute(bell.normal, 3));
+  orb.setIndex(bell.index);
+  trash.push(orb);
+  const orbs = small
+    ? [[-6, -14, -58, 1.7], [9, -19, -62, 2], [-10, -27, -44, 2], [-3, -32, -62, 1.6], [10, -45, -34, 1]]
+    : [[-28, -8, -34, 1.5], [21, -26, -30, 1.9], [-27, -31, -44, 2.3], [37, -18, -58, 2.4], [-9, -37, -30, 1.1], [9, -16, -60, 1.7], [-38, -20, -60, 2.6], [20, -42, -36, 1.3], [-15, -24, -62, 1.8], [38, -33, -52, 2]];
+  add(instanced(orb, orbs.length, [["at", orbs.flat(), 4]]), /* glsl */ `
+    attribute vec4 at; uniform float time; varying vec3 vWorld, vNormal; varying float vHang;
+    void main() {
+      float beat = sin(time * 2.1 + at.x), hang = max(0.0, -position.y - 0.1);
+      vec3 p = position; p.xz *= position.y > -0.2 ? 1.0 + 0.1 * beat * (1.0 - position.y) : 1.0 - 0.12 * hang;
+      p.x += sin(time * 1.4 + hang * 2.2 + at.z) * hang * 0.16; p.z += cos(time * 1.2 + hang * 1.9 + at.x) * hang * 0.14;
+      vWorld = p * at.w + at.xyz + vec3(sin(time * 0.3 + at.z) * 1.5, (time - 7.0) * 0.8 + 0.25 * beat, 0.0);
+      vNormal = normal; vHang = length(normal) < 0.1 ? 0.2 + hang : 0.0;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    }`, /* glsl */ `
+    varying vec3 vWorld, vNormal; varying float vHang;
+    void main() {
+      float fade = exp(-distance(eye, vWorld) / 48.0), g;
+      if (vHang > 0.0) g = 0.3 * exp(-vHang * 0.9);
+      else {
+        vec3 n = normalize(vNormal); float a = atan(n.z, n.x);
+        g = 0.1 + 0.95 * pow(1.0 - abs(dot(n, normalize(eye - vWorld))), 2.2) + 0.16 * pow(0.5 + 0.5 * cos(a * 8.0), 6.0) + 0.5 * exp(-(1.0 - n.y) * 9.0);
+      }
+      gl_FragColor = vec4(mix(ICE, FROST, 0.15) * g * fade * 0.85, 1.0);
+    }`, {}, { ...glowing, side: THREE.DoubleSide }, 5);
+
+  // ---------- Tickers and small charts, drifting by ----------
+  // Spots picked so that, as everything drifts and the camera sinks, no card covers another or the whale.
+  const spots = small
+    ? [[6, -2, -36], [-4, -3, -47], [3, -9, -61], [-9, -8, -66], [-4, -40, -43], [7, -45, -51], [-4, -37, -61], [7, -40, -63], [13, -36, -65]]
+    : [[-19, -3, -32], [5, -2, -33], [-2, -37, -33], [8, -37, -33], [-8, -5, -39], [27, -5, -44], [26, -11, -44], [1, -10, -46], [-11, -10, -46], [-23, -9, -48],
+      [16, -8, -50], [-3, -35, -54], [12, -35, -55], [-27, -34, -57], [30, -33, -57], [-13, -35, -58]];
+  const CARDS = spots.length, sheet = document.createElement("canvas");
+  sheet.width = 2048; sheet.height = 1024; // 4 across, 5 down
+  const sheetTexture = new THREE.CanvasTexture(sheet);
+  sheetTexture.premultiplyAlpha = true; // keeps the letters' edges clean
+  sheetTexture.anisotropy = 4;
+  trash.push(sheetTexture);
+  const quad = new THREE.PlaneGeometry(1, 1);
+  trash.push(quad);
+  const cards = add(instanced(quad, 0, [["at", spots.flatMap((p, i) => [...p, i]), 4]]), /* glsl */ `
+    attribute vec4 at; uniform float time; varying vec2 vUv; varying vec3 vWorld;
+    void main() {
+      vec3 p = at.xyz + vec3(sin(time * 0.35 + at.w) * 1.2 + (time - 7.4) * (mod(at.w, 2.0) - 0.5) * 1.6, sin(time * 0.6 + at.w * 2.0) * 0.5 + (time - 7.4) * 0.7, 0.0);
+      vec4 v = viewMatrix * vec4(p, 1.0);
+      float tilt = 0.07 * sin(time * 0.5 + at.w * 1.7); mat2 turn = mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt));
+      v.xy += turn * (position.xy * vec2(9.4, 3.76)); vWorld = p;
+      vUv = (vec2(mod(at.w, 4.0), 4.0 - floor(at.w / 4.0)) + uv) * vec2(0.25, 0.2);
+      gl_Position = projectionMatrix * v;
+    }`, /* glsl */ `
+    uniform sampler2D sheet; varying vec2 vUv; varying vec3 vWorld;
+    void main() {
+      vec4 c = texture2D(sheet, vUv); float d = distance(eye, vWorld);
+      gl_FragColor = vec4(pow(c.rgb / max(c.a, 0.01), vec3(2.2)), c.a * exp(-pow(d / 70.0, 2.0)) * smoothstep(7.0, 15.0, d) * (1.0 - smoothstep(8.4, 9.1, time)));
+    }`, { sheet: { value: sheetTexture } }, { transparent: true, depthWrite: false }, 4);
+
+  // ---------- Bubbles from the plunge, and specks drifting in the water ----------
+  const COUNT = small ? 160 : 420, plunge = { value: 0 };
+  add(instanced(quad, COUNT, [["seed", Array.from({ length: COUNT * 4 }, rnd), 4]]), /* glsl */ `
+    attribute vec4 seed; uniform float plunge; uniform vec3 eye; varying vec2 vAt; varying float show;
+    void main() {
+      float a = seed.x * 6.28318, r = 0.5 + 6.5 * sqrt(seed.y), depth = 2.2 + 13.0 * seed.z;
+      // Dragged down with us at first, then racing back up to the surface.
+      vec3 p = eye + vec3(cos(a) * r, sin(a) * r * 0.7 - 5.5 + plunge * plunge * (15.0 + 22.0 * seed.w) - plunge * 2.0, -depth);
+      p.x += sin(plunge * 9.0 + seed.w * 20.0) * 0.18;
+      float size = 0.03 + 0.30 * pow(seed.w, 5.0);
+      vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * 2.0 * size;
+      vAt = position.xy * 2.0; show = smoothstep(0.0, 0.05, plunge) * (1.0 - smoothstep(0.75, 1.35, plunge));
+      gl_Position = projectionMatrix * v;
+    }`, /* glsl */ `
+    varying vec2 vAt; varying float show;
+    void main() {
+      float d = length(vAt); if (d > 1.0 || show < 0.01) discard;
+      float g = 0.02 + 0.42 * pow(d, 7.0) * (1.0 - smoothstep(0.93, 1.0, d)) * (0.6 + 0.4 * vAt.y) + 0.55 * exp(-dot(vAt - vec2(-0.35, 0.5), vAt - vec2(-0.35, 0.5)) * 55.0);
+      gl_FragColor = vec4(mix(ICE, FROST, 0.4) * g * show * 0.8, 1.0);
+    }`, { plunge }, glowing, 8);
+  const specks = new THREE.BufferGeometry(), many = small ? 350 : 950;
+  specks.setAttribute("position", new THREE.Float32BufferAttribute(Array.from({ length: many * 3 }, rnd), 3));
+  add(specks, /* glsl */ `
+    uniform vec3 eye; uniform float time, scale; varying float power;
+    const vec3 BOX = vec3(64.0, 44.0, 60.0);
+    void main() {
+      vec3 p = mod(position * BOX + vec3(sin(time * 0.4 + position.y * 30.0), -time * 0.35, 0.0) - eye, BOX) - BOX * 0.5 + eye;
+      vec4 v = viewMatrix * vec4(p, 1.0); float size = (0.035 + 0.06 * position.x) * scale / max(1.0, -v.z);
+      power = min(1.0, size) * smoothstep(1.0, 5.0, -v.z) * (1.0 - smoothstep(18.0, 30.0, -v.z)) * (0.3 + 0.7 * position.z);
+      gl_PointSize = clamp(size, 1.0, 9.0); gl_Position = projectionMatrix * v;
+    }`, /* glsl */ `varying float power;
+    void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(ICE * exp(-d * d * 4.0) * power * 0.5, 1.0); }`, {}, glowing, 7, THREE.Points);
+
+  const whale = createWhale(small, water, WATER(small));
+  scene.add(whale.group);
+  build(null);
+
+  // ---------- Fills in the real data. Run once empty, and again when it arrives. ----------
+  function build(market) {
+    const sp = market?.tickers["^GSPC"], real = sp?.history?.length > 60 ? sp : null, reach = small ? REACH * 0.62 : REACH;
+    // The same weekly candles and depth steps the 2D intro uses, measured in sea units.
+    const chart = makeChart(real, small ? 26 : 50, { left: -reach, right: reach, width: reach * 2, plotWidth: reach * 2, top: 35, bottom: 6, depthTop: 0, depthBottom: 0 });
+    slopes = { bids: [0, ...chart.bids], asks: [0, ...chart.asks] };
+    const p = floor.getAttribute("position");
+    for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
+    p.needsUpdate = true;
+    floor.computeVertexNormals();
+
+    const roots = reef.geometry.getAttribute("at");
+    for (let i = 0; i < roots.count; i++) roots.setY(i, heightAt(roots.getX(i), roots.getZ(i)) - 0.2);
+    roots.needsUpdate = true;
+
+    const at = [], span = [], tint = [], slot = (reach * 2) / chart.candles.length;
+    for (const c of chart.candles) {
+      const z = -70 + (c.x / reach) ** 2 * 15 + Math.sin(c.x * 1.7) * 1.6, ground = heightAt(c.x, z) - 0.4, color = c.up ? UP : DOWN, away = Math.abs(c.x) / reach;
+      const low = Math.min(c.bodyTop, c.bodyBottom), high = Math.max(c.bodyTop, c.bodyBottom, low + 1.1);
+      for (let i = 0; i < 3; i++) at.push(c.x, ground, z);
+      // A dim stem up from the sand, the wick between the week's low and high, then the body.
+      const bottom = Math.min(c.high, c.low, low), top = Math.max(c.high, c.low, high);
+      span.push(0, bottom, 0.32, away, bottom, top, 0.2, away, low, high, slot * 0.7, away);
+      tint.push(...color.map((v, k) => v * 0.17 + [0.004, 0.03, 0.045][k]), ...color, ...color);
+    }
+    candles.geometry.dispose();
+    candles.geometry = instanced(stalk, at.length / 3, [["at", at, 3], ["span", span, 4], ["tint", tint, 3]]);
+
+    if (!market) return;
+    const symbols = [...new Set(market.sections.flatMap((s) => s.tickers))];
+    whale.build(market, symbols, signOf);
+    // One ticker from every section, then the day's biggest movers, each with its last 30 days.
+    const firsts = market.sections.map((s) => s.tickers[0]), movers = symbols.filter((s) => market.tickers[s]?.type !== "yield")
+      .sort((a, b) => Math.abs(market.tickers[b]?.changePct ?? 0) - Math.abs(market.tickers[a]?.changePct ?? 0));
+    const chosen = [...new Set([...firsts, ...movers])].filter((s) => market.tickers[s]?.history?.length > 30).slice(0, CARDS);
+    const draw = () => drawCards(market, chosen);
+    (document.fonts?.load("600 26px Inter") ?? Promise.resolve()).then(draw, draw);
+  }
+
+  function drawCards(market, chosen) {
+    const g = sheet.getContext("2d"), colors = { up: "#22C55E", down: "#EF4444", flat: "#8A93A6" };
+    g.clearRect(0, 0, sheet.width, sheet.height);
+    g.textBaseline = "alphabetic";
+    chosen.forEach((symbol, i) => {
+      const t = market.tickers[symbol], { text, dir } = formatChange(t), x = (i % 4) * 512 + 30, y = Math.floor(i / 4) * 204.8 + 12;
+      g.textAlign = "left"; g.font = "600 46px Inter, system-ui, sans-serif"; g.fillStyle = "#E8F2F7"; g.fillText(labelOf(symbol), x, y + 48);
+      g.textAlign = "right"; g.font = "500 38px Inter, system-ui, sans-serif"; g.fillStyle = colors[dir]; g.fillText(text, x + 452, y + 47);
+      // The line is colored by its own 30-day direction, as on the site's cards.
+      const closes = t.history.slice(-30).map(([, v]) => v), min = Math.min(...closes), max = Math.max(...closes), end = closes.at(-1) - closes[0];
+      g.beginPath();
+      closes.forEach((v, k) => g[k ? "lineTo" : "moveTo"](x + (k / (closes.length - 1)) * 452, y + 166 - (max > min ? (v - min) / (max - min) : 0.5) * 88));
+      g.strokeStyle = colors[end >= 0 ? "up" : "down"]; g.lineWidth = 5; g.lineJoin = g.lineCap = "round"; g.stroke();
+    });
+    cards.geometry.instanceCount = chosen.length;
+    sheetTexture.needsUpdate = true;
+  }
+
+  const here = new THREE.Vector3(), next = new THREE.Vector3();
+  return {
+    scene, build,
+    update(t, camera) {
+      time.value = t;
+      eye.value.copy(camera.position);
+      deep.value = smooth(ramp(camera.position.y, -14, -42));
+      plunge.value = t - 5.86;
+      scale.value = H * dpr * camera.projectionMatrix.elements[5] * 0.5;
+      unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+      candles.material.uniforms.grown.value = smooth(ramp(t, 6.1, 7.7));
+      const far = small ? 1.45 : 1; // phones see a narrower slice, so the whale passes further away
+      here.set(swimX(t) * (small ? 0.8 : 1), swimY(t), swimZ(t) * far);
+      next.set(swimX(t + 0.05) * (small ? 0.8 : 1), swimY(t + 0.05), swimZ(t + 0.05) * far);
+      whale.place(here, next);
+    },
+    dispose() { whale.dispose(); for (const x of trash) x.dispose(); candles.geometry.dispose(); },
+  };
+}
+
+const vec = (c) => `vec3(${c.map((v) => v.toFixed(4)).join(", ")})`;

@@ -6,17 +6,14 @@
 // are up or down. Each ticker also gets its own tower near Wall Street: tinted by its
 // change, a little taller for a bigger market value, with its name on the roof.
 
-import { THREE, COMMON, UP, DOWN, screenPass } from "./shared.js";
+import { THREE, COMMON, UP, DOWN, labelOf, signOf, screenPass } from "./shared.js";
 import { createSplash, HIT } from "./splash.js";
 import { ramp, smooth } from "../intro.js";
-import { formatChange, displaySymbol } from "../format.js";
+import { formatChange } from "../format.js";
 
 const BX = 70, BZ = 58;                 // size of a street block
 const WTC = [-318, -290];               // One World Trade Center
 const CHURCH = -190;
-// Friendlier rooftop names for a few symbols people wouldn't recognize.
-const NAMES = { "^GSPC": "S&P 500", "^DJI": "Dow", "^IXIC": "Nasdaq", "^RUT": "Russell", "^IRX": "3M", DGS2: "2Y", "^FVX": "5Y", "^TNX": "10Y", "^TYX": "30Y", T10Y2Y: "2s10s", HOUST: "Starts", PERMIT: "Permits" };
-const signOf = (t) => ({ up: 1, down: -1 })[formatChange(t).dir] ?? 0; // the same up/down the site's cards show
 
 // The shoreline: west (Hudson) and east (East River) edges for any z. North is negative z.
 // The same formulas are in the ground shader below.
@@ -490,7 +487,7 @@ export function createCity(renderer, W, H, dpr, small) {
     g.textBaseline = "middle";
     g.letterSpacing = "0.6px";
     named.slice(0, 88).forEach(({ symbol, t, lot }, i) => {
-      const name = NAMES[symbol] ?? displaySymbol(symbol), { text: change, dir } = formatChange(t);
+      const name = labelOf(symbol), { text: change, dir } = formatChange(t);
       const wide = g.measureText(name).width, all = wide + (change ? 10 + g.measureText(change).width : 0);
       const x = (i % 4) * 256 + (256 - all) / 2, y = (Math.floor(i / 4) + 0.5) * row;
       g.fillStyle = "#E8F2F7";

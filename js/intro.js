@@ -166,7 +166,7 @@ function play(stage) {
     if (last === null) { last = now; startedAt = now; }
     const ms = now - last;
     last = now;
-    t += (Math.min(ms, 50) / 1000) * (stage?.pace(t) ?? 1); // after a hiccup, carry on smoothly instead of jumping
+    t += (Math.min(ms, 50) / 1000) * (freeze === null ? stage?.pace(t) ?? 1 : 0); // after a hiccup, carry on smoothly instead of jumping
     if (freeze !== null) t = Number(freeze);
     else if (t >= END || now - startedAt > (END + 4) * 1000) return remove();
     if (stage?.failed) skip();

@@ -7,10 +7,12 @@ import { lerp, ramp, smooth, expoOut } from "../intro.js";
 import { createStorm, lightning } from "./storm.js";
 import { createCity } from "./city.js";
 import { HIT } from "./splash.js";
+import { createOcean } from "./ocean.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
-const TIMES = { TITLE: 6.1, READY: 6.9, EXIT: 8.9, END: 9.7 };
+const TIMES = { TITLE: 8.4, READY: 9.2, EXIT: 11.2, END: 12 };
 const CITY = 1.55; // when the first of the city can be seen through the clouds
+const DIVE = 5.86, UNDER = 6.04; // the lens starts to go under, and is fully under
 
 // ---------- The camera: one unbroken move ----------
 // The droplet falls to the point (0, 0, 0), on Wall Street at Broad Street. The camera's
@@ -25,6 +27,14 @@ const path = {
   yaw: curve([[0, 34], [1.2, 26], [2.4, 8], [3.2, 0], [5, 0]]),
 };
 
+// Underwater the camera has its own path, sinking all the way to the seafloor.
+const sink = {
+  x: curve([[5.8, -2], [7.4, 1.5], [9.2, 0], [12, 0]]),
+  y: curve([[5.8, -0.6], [6.2, -5], [6.8, -13], [7.5, -19], [8.2, -26], [8.9, -37], [9.7, -43], [12, -44.5]]),
+  z: curve([[5.8, 10], [7.4, 1], [9.2, -14], [12, -18]]),
+  pitch: curve([[5.8, 2], [6.3, -7], [7.1, 2], [7.7, 1], [8.5, -9], [9.4, -3], [12, -1.5]]),
+};
+
 // ---------- The droplet ----------
 // Position is a share of the screen, size a share of its shorter side.
 const drop = {
@@ -33,7 +43,13 @@ const drop = {
   size: curve([[0.05, 0], [0.55, 0.135], [1.0, 0.165], [1.6, 0.15], [2.4, 0.12], [5, 0.09]]),
 };
 
-function place(camera, t) {
+function place(camera, t, under = false) {
+  if (under) {
+    camera.position.set(sink.x(t), sink.y(t), sink.z(t));
+    camera.rotation.set(sink.pitch(t) * Math.PI / 180, 0, 0);
+    camera.updateMatrixWorld();
+    return;
+  }
   camera.position.set(path.east(t), path.height(t), path.south(t));
   camera.rotation.set(path.pitch(t) * Math.PI / 180, (90 + path.yaw(t)) * Math.PI / 180, 0);
   camera.updateMatrixWorld();
@@ -82,14 +98,14 @@ export async function createStage({ W, H, forced }) {
     picture: { value: picture.texture }, soft: { value: soft[1].texture }, glow: { value: glow[1].texture },
     depth: { value: picture.depthTexture }, focus: { value: new THREE.Vector3(10, 30, 0) }, // sharp up to x, fully soft at y, strength z
     lens: { value: new THREE.Vector2(camera.near, camera.far) },
-    size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 }, rush: { value: 0 },
+    size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 }, line: { value: 0 }, rush: { value: 0 },
     drop: { value: new THREE.Vector3() }, shape: { value: new THREE.Vector3() }, flashAt: { value: new THREE.Vector2(0.36, 0.62) },
   };
   const final = screenPass(/* glsl */ `
-    uniform sampler2D picture, soft, glow, depth; uniform vec2 size, flashAt, lens; uniform float t, flash, finish, dim, rush; uniform vec3 drop, shape, focus;
+    uniform sampler2D picture, soft, glow, depth; uniform vec2 size, flashAt, lens; uniform float t, flash, finish, dim, rush, line; uniform vec3 drop, shape, focus;
     vec3 world(vec2 uv) {
       vec3 c = texture2D(picture, uv).rgb;
-      if (focus.z > 0.0) { // focus: the further something is behind the subject, the softer it gets
+      if (focus.z > 0.0 && uv.y >= line) { // focus: the further something is behind the subject, the softer it gets
         float z = texture2D(depth, uv).r, away = lens.x * lens.y / (lens.y - z * (lens.y - lens.x));
         c = mix(c, texture2D(soft, uv).rgb, focus.z * smoothstep(focus.x, focus.y, away));
       }
@@ -125,7 +141,16 @@ export async function createStage({ W, H, forced }) {
       return mix(c + halo, inside, smoothstep(1.0 + aa, 1.0 - aa, r));
     }
     void main() {
-      vec3 c = world(vUv);
+      vec2 at = vUv; float meniscus = 0.0;
+      if (line > 0.0) {
+        // Underwater the picture sways a little. While the lens goes under, a wavy waterline climbs it.
+        float level = line >= 1.0 ? 2.0 : line + 0.014 * sin(vUv.x * 9.0 + t * 14.0) + 0.008 * sin(vUv.x * 23.0 - t * 19.0), gap = vUv.y - level;
+        if (gap < 0.0) at += vec2(sin(vUv.y * 21.0 + t * 1.9), cos(vUv.x * 17.0 + t * 1.6)) * 0.0011;
+        meniscus = line < 1.0 ? exp(-abs(gap) * 70.0) : 0.0;
+        at.y += (gap < 0.0 ? -1.0 : 1.0) * meniscus * 0.05;
+        if (line < 1.0) at.y = gap < 0.0 ? min(at.y, line - 0.004) : max(at.y, line + 0.004);
+      }
+      vec3 c = world(at) + (ICE * 0.22 + TEAL * 0.2) * meniscus;
       vec2 out2 = vUv - drop.xy / size; float edge = smoothstep(0.12, 0.62, length(out2)) * rush;
       if (edge > 0.01) { // motion blur: during the dive, the edges of the picture streak outward
         float n = hash2(gl_FragCoord.xy);
@@ -146,7 +171,8 @@ export async function createStage({ W, H, forced }) {
   const finalScene = new THREE.Scene().add(final);
 
   const storm = createStorm(renderer, W, H, dpr, small), city = createCity(renderer, W, H, dpr, small);
-  let given = false, late = 0, lastLook = 0;
+  const ocean = createOcean(H, dpr, small);
+  let preparing = null, given = false, givenOcean = false, cityReady = false, late = 0, lastLook = 0;
 
   const stage = {
     canvas, times: TIMES, ready: false, failed: false,
@@ -155,27 +181,41 @@ export async function createStage({ W, H, forced }) {
     pace(t) {
       const now = performance.now(), waited = now - lastLook;
       lastLook = now;
-      if (stage.ready || t < CITY - 0.4) return 1;
+      const gate = !cityReady ? CITY : !stage.ready ? DIVE : Infinity; // the next scene that isn't ready yet
+      if (t < gate - 0.4) return 1;
       if ((late += Math.min(waited, 50)) > 1000) stage.failed = true;
-      return Math.max(0, (CITY - t) / 0.4);
+      return Math.max(0, (gate - t) / 0.4);
     },
-    // The real market data, once, and only while the city is still out of sight.
+    // The real market data, once for each scene, and only while that scene is still out of sight.
     setData(market, t) {
-      if (given || !market || (t >= CITY && stage.ready)) return;
-      given = true;
-      city.build(market);
+      if (!market) return;
+      if (!given && t < CITY) { given = true; city.build(market); }
+      if (!givenOcean && t < DIVE - 0.4) { givenOcean = true; ocean.build(market); }
     },
     setQuality(q) { if (q < 2) u.finish.value = 0; },
     render(t) {
       place(camera, t);
 
       if (storm.visible(t)) storm.update(t, camera);
-      const showCity = city.visible(t) && stage.ready;
+      const above = t < UNDER, under = t >= DIVE && stage.ready;
+      const showCity = above && city.visible(t) && cityReady;
       if (showCity) city.update(t, camera, (path.height(t - 0.02) - path.height(t + 0.02)) / 0.04);
+      const line = under ? (above ? 0.02 + 0.98 * smooth(ramp(t, DIVE, UNDER)) : 1) : 0; // how far up the picture the water is
       renderer.setRenderTarget(picture);
       renderer.clear();
+      picture.scissorTest = under && above;
+      if (picture.scissorTest) picture.scissor.set(0, Math.floor(line * h), w, h);
+      renderer.setRenderTarget(picture);
       if (showCity) renderer.render(city.scene, camera);
       if (storm.visible(t)) renderer.render(storm.scene, camera);
+      if (under) {
+        place(camera, t, true);
+        ocean.update(t, camera);
+        picture.scissor.set(0, 0, w, Math.ceil(line * h));
+        renderer.setRenderTarget(picture);
+        renderer.render(ocean.scene, camera);
+        picture.scissorTest = false;
+      }
 
       if (u.finish.value > 0) {
         blurInto(soft[0], picture, 1, 0);
@@ -186,8 +226,9 @@ export async function createStage({ W, H, forced }) {
       }
 
       // Near the street the camera's focus tightens on the droplet, then on the crown.
-      const near = u.finish.value * smooth(ramp(t, 4.7, 5.15));
-      u.focus.value.set(camera.position.x + 2.5, camera.position.x + 16, near);
+      const near = above ? u.finish.value * smooth(ramp(t, 4.7, 5.15)) : 0;
+      u.focus.value.set(path.east(t) + 2.5, path.east(t) + 16, near);
+      u.line.value = line;
       if (near > 0) for (const r of [1.5, 2.2]) { blurInto(soft[0], soft[1], r, 0); blurInto(soft[1], soft[0], 0, r); }
 
       // The droplet wobbles as it forms, then stretches a little as it falls.
@@ -195,7 +236,7 @@ export async function createStage({ W, H, forced }) {
       u.drop.value.set(drop.x(t) * w, drop.y(t) * h, drop.size(t) * Math.min(w, h) * (0.6 + 0.4 * expoOut(ramp(t, 0.05, 0.7))));
       u.shape.value.set(0.16 * wobble * Math.cos(born * 13) - 0.035 * smooth(ramp(t, 1.0, 1.7)), 0.07 * wobble * Math.sin(born * 17), 0.05 * smooth(ramp(t, 1.0, 1.6)));
       // Its last moment: it drops onto the exact spot on the street where the crown rises.
-      if (t > 4.6) {
+      if (t > 4.6 && !under) {
         const k = ramp(t, 4.6, HIT), spot = new THREE.Vector3(0, 0.3 + 1.6 * (1 - k * k), 0).project(camera), fall = smooth(k);
         u.drop.value.x = lerp(u.drop.value.x, (spot.x * 0.5 + 0.5) * w, fall);
         u.drop.value.y = lerp(u.drop.value.y, (spot.y * 0.5 + 0.5) * h, fall);
@@ -204,15 +245,18 @@ export async function createStage({ W, H, forced }) {
       u.t.value = t;
       u.flash.value = lightning(t);
       u.rush.value = u.finish.value * smooth(ramp(t, 3.0, 4.1)) * (1 - smooth(ramp(t, 4.65, 5)));
-      u.dim.value = 0.75 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
+      if (under) u.drop.value.z = 0;
+      u.dim.value = 0.55 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
       renderer.setRenderTarget(null);
       renderer.render(finalScene, camera);
     },
-    dispose() {
+    async dispose() {
       stage.gone = true;
       canvas.removeEventListener("webglcontextlost", lost);
+      await preparing; // Three.js trips over materials that vanish while it is still preparing them
       storm.dispose();
       city.dispose();
+      ocean.dispose();
       for (const x of [picture, picture.depthTexture, ...soft, ...glow, blur.material, final.material]) x.dispose();
       renderer.dispose();
       renderer.forceContextLoss(); // hand the graphics memory back right away
@@ -227,7 +271,7 @@ export async function createStage({ W, H, forced }) {
     return null;
   }
   // The city prepares while the storm plays, so nobody waits for it on a blank cover.
-  renderer.compileAsync(city.scene, camera).then(rehearse).catch(() => { stage.failed = true; });
+  preparing = renderer.compileAsync(city.scene, camera).then(rehearse).catch(() => { stage.failed = true; });
   return stage;
 
   // Draws the city's two kinds of view once, unseen (the next frame wipes it), so the
@@ -242,6 +286,25 @@ export async function createStage({ W, H, forced }) {
       renderer.setRenderTarget(picture);
       renderer.render(city.scene, eye);
     }
+    if (stage.gone) return;
+    cityReady = true;
+    await renderer.compileAsync(ocean.scene, camera);
+    await new Promise(requestAnimationFrame);
+    if (stage.gone) return;
+    // The ocean has many different things in it, so they are drawn one per frame.
+    const things = ocean.scene.children;
+    for (const thing of things) thing.visible = false;
+    for (const thing of things) {
+      await new Promise(requestAnimationFrame);
+      if (stage.gone) return;
+      place(eye, 7.4, true);
+      ocean.update(7.4, eye);
+      thing.visible = true;
+      renderer.setRenderTarget(picture);
+      renderer.render(ocean.scene, eye);
+      thing.visible = false;
+    }
+    for (const thing of things) thing.visible = true;
     stage.ready = true;
   }
 

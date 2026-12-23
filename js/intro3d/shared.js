@@ -3,6 +3,7 @@
 // into screen color once, at the very end, in stage.js.
 
 import * as THREE from "three";
+import { formatChange, displaySymbol } from "../format.js";
 
 export { THREE };
 
@@ -16,6 +17,11 @@ export function linear(hex) {
 const glsl = (hex) => `vec3(${linear(hex).map((v) => v.toFixed(5)).join(", ")})`;
 
 export const UP = linear("#22C55E"), DOWN = linear("#EF4444"); // the site's exact colors, only ever for data
+
+// Friendlier names for a few symbols people wouldn't recognize.
+const NAMES = { "^GSPC": "S&P 500", "^DJI": "Dow", "^IXIC": "Nasdaq", "^RUT": "Russell", "^IRX": "3M", DGS2: "2Y", "^FVX": "5Y", "^TNX": "10Y", "^TYX": "30Y", T10Y2Y: "2s10s", HOUST: "Starts", PERMIT: "Permits" };
+export const labelOf = (symbol) => NAMES[symbol] ?? displaySymbol(symbol);
+export const signOf = (t) => ({ up: 1, down: -1 })[formatChange(t).dir] ?? 0; // the same up/down the site's cards show
 
 // Put at the top of every shader.
 export const COMMON = /* glsl */ `
