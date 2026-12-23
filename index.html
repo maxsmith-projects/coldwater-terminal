@@ -23,14 +23,14 @@
   </script>
   <script>
     // Decides before the first paint whether the opening intro (js/intro.js) plays, so the
-    // dashboard never flashes first. It plays every time the site is opened, but not on a
-    // refresh or the back/forward buttons. ?intro always plays it; reduced motion never does.
+    // dashboard never flashes first. It plays every time the page is opened or refreshed, but not
+    // on the back/forward buttons. ?intro always plays it; reduced motion never does.
     // ?intro=3d or ?intro=2d picks a version. Otherwise 3D is tried where it's likely to run well.
     (function () {
       var how = (performance.getEntriesByType("navigation")[0] || {}).type;
       var params = new URLSearchParams(location.search);
       var forced = params.has("intro"), version = params.get("intro");
-      if (!forced && (how === "reload" || how === "back_forward")) return;
+      if (!forced && how === "back_forward") return;
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       var root = document.documentElement;
       root.classList.add("intro-on");
@@ -95,6 +95,7 @@
         <span>Built by Maxwell Smith</span>
         <a class="footer-link" href="https://www.linkedin.com/in/maxwelldsmith04" target="_blank" rel="noopener noreferrer">LinkedIn</a>
         <a class="footer-link" href="https://github.com/maxsmith-projects/coldwater-terminal" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
+        <button class="footer-link footer-replay" id="replay-intro" type="button">Replay intro</button>
       </p>
       <p class="footer-data">Data from Yahoo Finance (via yfinance) and FRED, refreshed hourly during market hours; crypto streams live from Coinbase when connected. Other prices are delayed. Not investment advice.</p>
     </div>

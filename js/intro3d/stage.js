@@ -339,7 +339,7 @@ export async function createStage({ W, H, forced }) {
     stage.ready = true;
   }
 
-  // Draws a heavy moment a few times and returns the typical time, in ms.
+  // Draws a heavy moment a few times and returns how fast this device can draw it, in ms.
   function speedTest() {
     const gl = renderer.getContext(), pixel = new Uint8Array(4), times = [];
     for (let i = 0; i < 5; i++) {
@@ -348,6 +348,7 @@ export async function createStage({ W, H, forced }) {
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // waits until the picture is really finished
       times.push(performance.now() - start);
     }
-    return times.sort((a, b) => a - b)[2];
+    // The second fastest: the first few are often slow only because the graphics chip is still waking up.
+    return times.sort((a, b) => a - b)[1];
   }
 }

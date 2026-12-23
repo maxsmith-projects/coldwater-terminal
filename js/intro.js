@@ -1,10 +1,10 @@
-// The opening intro, played each time the site is opened. On devices that can handle
+// The opening intro, played each time the page is opened or refreshed. On devices that can handle
 // it, that's the 12-second 3D film in js/intro3d/. Everywhere else it's the version in
 // this file: about 6.5 seconds of Canvas 2D. Fine streams of water settle into the S&P 500 line, the line becomes
 // candles, and the candles dissolve into the site's name, which then cross-fades
 // into the dashboard. The dashboard loads underneath the whole time.
 //
-// - index.html decides whether it plays (not on a refresh or back/forward), and
+// - index.html decides whether it plays (not on back/forward), and
 //   sets "intro-on" on <html>. It also marks devices worth trying in 3D.
 // - start() below picks 3D or 2D before the first frame; it never switches midway.
 //   Both share play(): the clock, skipping, the name, the facts row and the cross-fade.
@@ -58,17 +58,32 @@ export const between = (a, b) => a + random() * (b - a);
 const root = document.documentElement;
 if (root.classList.contains("intro-on")) start();
 
+// "Replay intro" in the footer: a refresh plays the intro, and the page stays on the same tab.
+document.getElementById("replay-intro")?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "instant" });
+  location.reload();
+});
+
 async function start() {
+  // The Skip button is there from the start, even while the 3D files are still arriving.
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "intro-skip";
+  button.textContent = "Skip ›";
+  button.setAttribute("aria-label", "Skip intro");
+  button.addEventListener("click", () => root.classList.remove("intro-on"));
+  document.body.append(button);
   try {
-    if (!root.dataset.intro3d) return play(null);
+    if (!root.dataset.intro3d) return play(null, button);
     loadMarket().catch(() => {}); // don't let the 3D wait delay the data
     const stage = await load3D();
     // Skipped, or the safety net in index.html already showed the dashboard.
-    if (!root.classList.contains("intro-on")) return stage?.dispose();
-    play(stage);
+    if (!root.classList.contains("intro-on")) { button.remove(); return stage?.dispose(); }
+    play(stage, button);
   } catch (err) {
     console.error("Intro skipped:", err);
     document.querySelector(".intro")?.remove();
+    button.remove();
     root.classList.remove("intro-on");
   }
 }
@@ -93,7 +108,7 @@ async function load3D() {
   }
 }
 
-function play(stage) {
+function play(stage, button) {
   const { TITLE, READY, EXIT, END, FOCUS = TITLE + 0.3 } = stage?.times ?? TIMES_2D; // FOCUS: when the name starts to appear
   loadMarket().catch(() => {}); // start the download now; main.js shows any error
   let config = null;
@@ -108,18 +123,10 @@ function play(stage) {
   const overlay = document.createElement("div");
   overlay.className = "intro";
   const canvas = overlay.appendChild(document.createElement("canvas"));
-  if (stage) {
-    overlay.prepend(stage.canvas); // the 3D picture; the canvas above it holds the name and facts
-    for (const c of overlay.children) c.setAttribute("aria-hidden", "true");
-    const button = overlay.appendChild(document.createElement("button"));
-    button.type = "button";
-    button.className = "intro-skip";
-    button.textContent = "Skip ›";
-    button.setAttribute("aria-label", "Skip intro");
-    button.addEventListener("click", () => skip());
-  } else {
-    overlay.setAttribute("aria-hidden", "true");
-  }
+  if (stage) overlay.prepend(stage.canvas); // the 3D picture; the canvas above it holds the name and facts
+  for (const c of overlay.children) c.setAttribute("aria-hidden", "true");
+  button.addEventListener("click", () => skip());
+  overlay.append(button);
   document.body.append(overlay);
 
   // ---------- Size and layout ----------
@@ -170,6 +177,10 @@ function play(stage) {
     if (freeze !== null) t = Number(freeze);
     else if (t >= END || now - startedAt > (END + 4) * 1000) return remove();
     if (stage?.failed) skip();
+    if (stage && freeze === null && t > 0 && tooSlow(ms)) {
+      cancelAnimationFrame(frameId); // hold the last picture, so the fade itself is smooth
+      return leave(700);
+    }
     try {
       watchSpeed(ms);
       draw();
@@ -178,6 +189,18 @@ function play(stage) {
       return remove();
     }
     root.classList.remove("intro-on"); // the first frame is up, so the plain cover can go
+  }
+
+  // Safety net for the 3D intro: true if the typical frame of the last second was slower than
+  // 42 ms (under 24 a second). One long hiccup can't trigger it, and neither can the steady
+  // 30 a second of an iPhone in Low Power Mode.
+  const lastSecond = [];
+  let covered = 0;
+  function tooSlow(ms) {
+    lastSecond.push(ms);
+    covered += Math.min(ms, 250);
+    while (covered - Math.min(lastSecond[0], 250) >= 1000) covered -= Math.min(lastSecond.shift(), 250);
+    return covered >= 1000 && [...lastSecond].sort((a, b) => a - b)[lastSecond.length >> 1] > 42;
   }
 
   // If the typical recent frame is slow, drop the glow, then half the particles.
@@ -200,11 +223,14 @@ function play(stage) {
     root.classList.remove("intro-on");
   }
 
-  function skip() {
+  function skip() { leave(240); }
+
+  function leave(fade) { // fades to the dashboard, in ms
     if (skipped) return;
     skipped = true;
+    overlay.style.transition = `opacity ${fade}ms var(--ease)`;
     overlay.classList.add("is-skipped");
-    setTimeout(remove, 260);
+    setTimeout(remove, fade + 20);
   }
 
   const listen = { signal: events.signal };
@@ -578,8 +604,7 @@ function play(stage) {
   // The live blur is only for wide screens that are keeping up; it's too slow for phones.
   function crossFade() {
     const k = smooth(ramp(t, EXIT + 0.2, END));
-    const button = overlay.querySelector(".intro-skip");
-    if (button) { button.style.animation = "none"; button.style.opacity = 0.62 * (1 - smooth(ramp(t, EXIT, EXIT + 0.4))); }
+    button.style.opacity = 1 - smooth(ramp(t, EXIT, EXIT + 0.4));
     for (const layer of overlay.querySelectorAll("canvas")) {
       layer.style.opacity = 1 - k;
       layer.style.transform = `scale(${1 + 0.04 * smooth(ramp(t, EXIT, END))})`;
