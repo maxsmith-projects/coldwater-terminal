@@ -258,9 +258,9 @@ function play(stage) {
 
   // The 3D version: the stage draws the picture, and the name and facts go on top.
   function draw3D() {
-    stage.setData(getMarket(), freeze === null ? t : 0);
+    const busy = stage.setData(getMarket(), freeze === null ? t : 0);
     if (!font && t >= TITLE - 0.3) font = SYSTEM_FONT;
-    if (font && !title) {
+    if (font && !title && !busy) {
       title = makeTitle(W, H, dpr, small, font, stage.titleMiddle);
       stage.setTitle(title, dpr);
     }

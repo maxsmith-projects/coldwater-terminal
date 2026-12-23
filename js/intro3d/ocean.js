@@ -138,24 +138,30 @@ export function createOcean(W, H, dpr, small) {
 
   // ---------- Candles, as coral ----------
   const candles = add(new THREE.InstancedBufferGeometry(), /* glsl */ `
-    attribute vec3 at, tint; attribute vec4 span; uniform float time, grown; varying vec3 vWorld, vTint, vNormal; varying vec2 vAt; varying float vStem;
+    attribute vec3 at, tint; attribute vec4 span; attribute vec2 lean; uniform float time, grown; varying vec3 vWorld, vTint, vNormal; varying vec2 vAt; varying float vStem; varying vec3 vCap;
     void main() {
       float grow = smoothstep(0.0, 1.0, clamp(grown * 1.7 - span.w * 0.7, 0.0, 1.0)); // from the middle outward
       float y = mix(span.x, span.y, position.y) * grow, stem = step(span.z, 0.5);
       // Bodies are slightly pinched at both ends, so they look grown, not built.
-      float wide = span.z * (stem > 0.5 ? 1.5 - 0.8 * position.y : mix(0.72, 1.0, pow(sin(clamp(position.y, 0.0, 1.0) * 3.14159), 0.4))) * (0.4 + 0.6 * grow);
+      // No two grow alike: knobbly trunks, and lumpy tubes of different widths.
+      float own = hash1(at.x * 0.37), h = position.y;
+      float round = mix(0.86, 1.0, pow(sin(clamp(h, 0.0, 1.0) * 3.14159), 0.3)) * (0.94 + 0.16 * noise2(vec2(y * 1.4 + own * 30.0, atan(position.z, position.x + 1e-4) * 1.2))) * mix(0.82, 1.12, hash1(at.x + 4.0));
+      float wide = span.z * (stem > 0.5 ? (1.5 - 0.8 * h) * (0.65 + 0.8 * noise2(vec2(y * 1.1, at.x))) : round) * (0.4 + 0.6 * grow);
       vec3 p = at + vec3(position.x * wide, y, position.z * wide);
+      p.xz += lean * h * (1.25 - 0.25 * h) * grow; // side branches reach outward
+      float bow = y * 0.13 + own * 6.28; p.x += 0.55 * (sin(bow) - sin(own * 6.28)) * (own + 0.3); p.z += 0.4 * cos(bow * 1.3); // stems aren't ruler-straight
       float sway = y * y * 0.0021;
       p.x += sin(time * 0.95 + at.x * 0.13) * sway; p.z += cos(time * 0.8 + at.x * 0.21) * sway * 0.6;
-      vWorld = p; vTint = tint; vNormal = normal; vAt = vec2(position.x, position.y); vStem = stem;
+      vWorld = p; vTint = tint; vNormal = normal; vAt = vec2(position.x, position.y); vStem = stem; vCap = vec3(position.xz * 2.0, normal.y);
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`, /* glsl */ `
-    varying vec3 vWorld, vTint, vNormal; varying vec2 vAt; varying float vStem;
+    varying vec3 vWorld, vTint, vNormal; varying vec2 vAt; varying float vStem; varying vec3 vCap;
     void main() {
       vec3 n = normalize(vNormal), toEye = normalize(eye - vWorld);
       float edge = pow(1.0 - abs(dot(n, toEye)), 1.5), veins = 0.72 + 0.42 * noise2(vec2(vAt.x * 5.0 + vWorld.x, vWorld.y * 0.9 - time * 0.5));
       float ribs = 0.62 + 0.38 * pow(0.5 + 0.5 * cos(atan(n.z, n.x + 1e-4) * 9.0), 1.5);          // grooves, like tube coral
       vec3 c = vTint * mix((0.4 + 0.75 * smoothstep(0.0, 1.0, vAt.y)) * veins * ribs + 0.9 * edge, 0.7, vStem);
+      if (vCap.z > 0.5 && vStem < 0.5) c = vTint * (0.1 + 1.1 * smoothstep(0.55, 0.95, length(vCap.xy)));                       // open at the top, like a sponge
       c += vTint * caustics(vWorld.xy * 0.3) * 0.22 * (1.0 - vStem);
       gl_FragColor = vec4(murk(c, vWorld), 1.0);
     }`, { grown: { value: 0 } });
@@ -244,9 +250,9 @@ export function createOcean(W, H, dpr, small) {
   // ---------- Tickers and small charts, drifting by ----------
   // Spots picked so that, as everything drifts and the camera sinks, no card covers another or the whale.
   const spots = small
-    ? [[6, -2, -36], [-4, -3, -47], [3, -9, -61], [-9, -8, -66], [-4, -40, -43], [7, -45, -51], [-4, -37, -61], [7, -40, -63], [13, -36, -65]]
-    : [[-19, -3, -32], [5, -2, -33], [-2, -37, -33], [8, -37, -33], [-8, -5, -39], [27, -5, -44], [26, -11, -44], [1, -10, -46], [-11, -10, -46], [-23, -9, -48],
-      [16, -8, -50], [-3, -35, -54], [12, -35, -55], [-27, -34, -57], [30, -33, -57], [-13, -35, -58]];
+    ? [[-1, -9, -55], [8, -37, -43], [8, -4, -52], [-3, -37, -37], [10, -10, -55], [-4, 0, -40], [-6, -4, -42], [8, 3, -45], [1, -37, -56]]
+    : [[0, -37, -33], [-1, -2, -43], [-23, -4, -39], [33, -36, -53], [23, -15, -43], [18, -5, -29], [9, -9, -44], [27, -20, -46], [38, -30, -58], [25, -9, -45],
+      [10, -3, -42], [-11, -3, -32], [-4, -8, -44], [-29, -37, -51], [-38, -30, -63], [12, -37, -33]];
   const CARDS = spots.length, sheet = document.createElement("canvas");
   sheet.width = 2048; sheet.height = 1024; // 4 across, 5 down
   const sheetTexture = new THREE.CanvasTexture(sheet);
@@ -269,7 +275,7 @@ export function createOcean(W, H, dpr, small) {
     void main() {
       vec4 c = texture2D(sheet, vUv); float d = distance(eye, vWorld);
       gl_FragColor = vec4(pow(c.rgb / max(c.a, 0.01), vec3(2.2)), c.a * exp(-pow(d / 70.0, 2.0)) * smoothstep(7.0, 15.0, d) * (1.0 - smoothstep(8.0, 8.6, time)));
-    }`, { sheet: { value: sheetTexture } }, { transparent: true, depthWrite: false }, 4);
+    }`, { sheet: { value: sheetTexture } }, { transparent: true, depthWrite: false }, 6); // in front of the jellyfish, so they never cover a number
 
   // ---------- Bubbles from the plunge, and specks drifting in the water ----------
   const COUNT = small ? 160 : 420, plunge = { value: 0 };
@@ -325,18 +331,26 @@ export function createOcean(W, H, dpr, small) {
     for (let i = 0; i < roots.count; i++) roots.setY(i, heightAt(roots.getX(i), roots.getZ(i)) - 0.2);
     roots.needsUpdate = true;
 
-    const at = [], span = [], tint = [], slot = (reach * 2) / chart.candles.length;
+    const at = [], span = [], tint = [], lean = [], slot = (reach * 2) / chart.candles.length;
     for (const c of chart.candles) {
       const z = -70 + (c.x / reach) ** 2 * 15 + Math.sin(c.x * 1.7) * 1.6, ground = heightAt(c.x, z) - 0.4, color = c.up ? UP : DOWN, away = Math.abs(c.x) / reach;
       const low = Math.min(c.bodyTop, c.bodyBottom), high = Math.max(c.bodyTop, c.bodyBottom, low + 1.1);
       for (let i = 0; i < 3; i++) at.push(c.x, ground, z);
       // A dim stem up from the sand, the wick between the week's low and high, then the body.
       const bottom = Math.min(c.high, c.low, low), top = Math.max(c.high, c.low, high);
-      span.push(0, bottom, 0.32, away, bottom, top, 0.2, away, low, high, slot * 0.7, away);
+      span.push(0, bottom, 0.46, away, bottom, top, 0.2, away, low, high, slot * 0.7, away);
+      lean.push(0, 0, 0, 0, 0, 0);
       tint.push(...color.map((v, k) => v * 0.17 + [0.004, 0.03, 0.045][k]), ...color, ...color);
+      // Branches along the trunk, all below the week's low, so the candle itself stays exact.
+      for (let i = 0; i < (small ? 5 : 7); i++) {
+        const k = 0.12 + 0.13 * i + 0.05 * Math.sin(c.x * 3 + i * 9), long = (1.9 - k) * (1 + 0.35 * Math.sin(c.x * 7 + i * 5)), turn = i * 2.4 + c.x, foot = bottom * k;
+        if (foot + long * 1.3 > bottom) continue;
+        at.push(c.x, ground, z); span.push(foot, foot + long * 1.3, 0.26, away); lean.push(Math.cos(turn) * long, Math.sin(turn) * long * 0.7);
+        tint.push(...color.map((v, n) => v * 0.2 + [0.012, 0.06, 0.085][n]));
+      }
     }
     candles.geometry.dispose();
-    candles.geometry = instanced(stalk, at.length / 3, [["at", at, 3], ["span", span, 4], ["tint", tint, 3]]);
+    candles.geometry = instanced(stalk, at.length / 3, [["at", at, 3], ["span", span, 4], ["tint", tint, 3], ["lean", lean, 2]]);
 
     if (!market) return;
     const symbols = [...new Set(market.sections.flatMap((s) => s.tickers))];
@@ -357,6 +371,7 @@ export function createOcean(W, H, dpr, small) {
     g.textBaseline = "alphabetic";
     chosen.forEach((symbol, i) => {
       const { closes, text, dir } = thirtyDays(market.tickers[symbol]), x = (i % 4) * 512 + 30, y = Math.floor(i / 4) * 204.8 + 12;
+      g.shadowColor = "rgba(4, 16, 26, 0.9)"; g.shadowBlur = 16; // so it stays readable in front of a candle
       g.textAlign = "left"; g.font = "600 46px Inter, system-ui, sans-serif"; g.fillStyle = "#E8F2F7"; g.fillText(labelOf(symbol), x, y + 48);
       g.textAlign = "right"; g.font = "500 38px Inter, system-ui, sans-serif"; g.fillStyle = colors[dir]; g.fillText(text, x + 452, y + 47);
       const min = Math.min(...closes), max = Math.max(...closes);

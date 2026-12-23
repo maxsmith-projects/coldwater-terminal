@@ -84,9 +84,11 @@ const FACADE = /* glsl */ `
   }
 `;
 
-export function createCity(renderer, W, H, dpr, small) {
+// eyeAt(t): where the camera is at any time, to work out which rooftops it can really see.
+export function createCity(renderer, W, H, dpr, small, eyeAt) {
   const eye = { value: new THREE.Vector3() }, time = { value: 0 };
   const ripple = { value: -1 }, blurry = { value: 0 }; // time since the splash, and how out of focus the far lights are
+  const calm = { value: 1 }; // the lamps die down as the lens nears the water, so they don't fight with the crown
   const scene = new THREE.Scene(), mirrored = new THREE.Scene(); // mirrored: what the wet street reflects
   const solid = new THREE.Group();
   const trash = [];
@@ -133,6 +135,19 @@ export function createCity(renderer, W, H, dpr, small) {
       gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
     }`, FACADE);
   add(geometry, buildings);
+
+  // Pointed crowns and thin masts for some of the taller towers, so the skyline isn't all flat roofs.
+  const cone = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.5, 0), crowns = new THREE.InstancedBufferGeometry();
+  for (const name of ["position", "normal"]) crowns.setAttribute(name, cone.getAttribute(name));
+  crowns.setIndex(cone.index);
+  add(crowns, material(/* glsl */ `attribute vec3 at, size; varying vec3 vWorld, vNormal; varying float vUp, vThin;
+    void main() { vWorld = at + position * size; vNormal = normal; vUp = position.y; vThin = step(size.x, 3.0); gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }`, /* glsl */ `
+    varying vec3 vWorld, vNormal; varying float vUp, vThin;
+    void main() {
+      float ribs = 0.75 + 0.25 * step(0.5, fract(vUp * 9.0)), face = 0.12 + 0.88 * pow(max(0.0, dot(normalize(vNormal), normalize(vec3(0.75, 0.25, 0.45)))), 1.5);
+      vec3 c = (TEAL * 0.5 + ICE * 0.06) * face * ribs + ICE * 0.22 * exp(-vUp * 14.0) + FROST * 0.8 * smoothstep(0.86, 1.0, vUp); // lit from the ledge below, with a lantern on top
+      gl_FragColor = vec4(haze(mix(c, ICE * (0.1 + 0.8 * vUp * vUp * vUp), vThin), vWorld), 1.0);
+    }`));
 
   // ---------- Landmarks: Trinity Church, the columned facade, One World Trade ----------
   // `lamp`: where a floodlight sits (height), how far it reaches, how strong it is, and
@@ -263,25 +278,31 @@ export function createCity(renderer, W, H, dpr, small) {
     const k = i / 90, x = 470 + k * 520, z = -240 + k * 150, u = (k - 0.22) / 0.56, sag = u > 0 && u < 1 ? 58 * (2 * u - 1) ** 2 + 6 : Math.max(0, 64 - (u <= 0 ? -u : u - 1) * 150);
     lights.push(x, 24, z, 2.6, 0.9, x, 26 + sag, z, 2, 0.6);
   }
+  for (let i = 0; i < (small ? 10 : 22); i++) { // boats, each a short row of lights with a faint wake; half of them in the harbor off the tip
+    const a = 0.25 + rnd() * 2.6, far = 540 + rnd() * 520, harbor = i % 2, up = -700 + rnd() * 700;
+    const z = harbor ? Math.sin(a) * far : up, x = harbor ? -60 + Math.cos(a) * far : i % 4 ? shore(up)[1] + 80 + rnd() * 250 : shore(up)[0] - 90 - rnd() * 300, way = rnd() < 0.5 ? -1 : 1;
+    for (let k = 0; k < 4; k++) lights.push(x + k * 0.8, 3, z + way * k * 4, 6, 2.2);
+    for (let k = 1; k < 7; k++) lights.push(x - k * 1.4, 1, z - way * k * 9, 4, 0.34 / k);
+  }
   for (let y = 334; y < 424; y += 6) lights.push(WTC[0], y, WTC[1], 3.4, 1.1);
   for (let x = -130; x < 420; x += 19) for (const side of [-1, 1]) if (Math.abs(x) > 8) lights.push(x, 5.4, side * 6.8, 0.8, 2.6);
   const dots = new THREE.BufferGeometry(), dotData = new THREE.InterleavedBuffer(new Float32Array(lights), 5);
   dots.setAttribute("position", new THREE.InterleavedBufferAttribute(dotData, 3, 0));
   dots.setAttribute("look", new THREE.InterleavedBufferAttribute(dotData, 2, 3));
-  const lamps = new THREE.Points(dots, material(/* glsl */ `attribute vec2 look; uniform float scale, blurry; varying vec3 vWorld; varying float power;
+  const lamps = new THREE.Points(dots, material(/* glsl */ `attribute vec2 look; uniform float scale, blurry, calm; varying vec3 vWorld; varying float power;
     void main() {
       vWorld = position; vec4 p = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p;
       float size = look.x * scale / max(1.0, -p.z); float disc = blurry * scale * 0.045 * smoothstep(8.0, 60.0, -p.z);   // out of focus: a wide, even disc
       gl_PointSize = clamp(size + disc, 1.6, 120.0); 
       // The same light spread over a wider disc is dimmer. Distant lamps, which overlap, fade most.
-      power = look.y * min(1.0, size / 1.6 + 0.25) * mix(1.0, 0.3 * smoothstep(95.0, 15.0, -p.z) + 0.003, blurry);
+      power = look.y * min(1.0, size / 1.6 + 0.25) * mix(1.0, (0.12 * smoothstep(95.0, 15.0, -p.z) + 0.003) * calm, blurry);
       if (blurry > 0.0) { vec4 near = projectionMatrix * vec4(p.xyz * 0.72, 1.0); gl_Position.z = near.z / near.w * gl_Position.w; } // so walls don't cut the discs
     }`, /* glsl */ `uniform float blurry; varying vec3 vWorld; varying float power;
     void main() {
       float d = length(gl_PointCoord - 0.5) * 2.0, glow = mix(exp(-d * d * 7.0) - 0.001, (0.55 + 0.45 * d * d) * (1.0 - smoothstep(0.88, 1.0, d)), blurry);
       if (d > 1.0) discard;
       gl_FragColor = vec4(mix(ICE, FROST, 0.5) * glow * power * exp(-distance(vWorld, eye) / 1500.0), 1.0);
-    }`, { scale: { value: 1 }, blurry }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    }`, { scale: { value: 1 }, blurry, calm }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   lamps.frustumCulled = false;
   lamps.renderOrder = 5;
   trash.push(dots);
@@ -309,7 +330,7 @@ export function createCity(renderer, W, H, dpr, small) {
     }`, { blurry }, { side: THREE.DoubleSide }));
 
   // ---------- Ground: rivers, streets, and Wall Street's wet surface ----------
-  const reflection = new THREE.WebGLRenderTarget(Math.ceil(W * dpr / 3), Math.ceil(H * dpr / 3), { type: THREE.HalfFloatType });
+  const reflection = new THREE.WebGLRenderTarget(Math.ceil(W * dpr / 3), Math.ceil(H * dpr / 3), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // with smaller copies, for soft reflections
   trash.push(reflection);
   const wet = { value: 0 }, screen = { value: new THREE.Vector2(W * dpr, H * dpr) };
   add(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), material(/* glsl */ `varying vec3 vWorld;
@@ -319,12 +340,19 @@ export function createCity(renderer, W, H, dpr, small) {
     void main() {
       vec2 p = vWorld.xz; float south = max(p.y, 0.0), north = max(-p.y, 0.0), s = sqrt(max(0.0, 1.0 - pow(south / 440.0, 2.0)));
       float inside = p.y > 440.0 ? -200.0 : min(p.x + 60.0 + 390.0 * s + 0.05 * north, -60.0 + 480.0 * s + 0.4 * north - p.x); // distance in from the shore
+      // Around the island's rounded tip, measure outward from the middle instead of straight across.
+      vec2 tip = vec2((p.x + 60.0) / (p.x > -60.0 ? 480.0 : 390.0), south / 440.0);
+      if (p.y > 0.0) inside = (1.0 - length(tip)) * 430.0;
       vec3 dir = normalize(vWorld - eye), c;
       if (inside < 0.0) {
         // Rivers: almost black, catching long broken streaks of the city's light near the shore.
         float ripple = noise2(p * vec2(0.035, 0.35)) * noise2(p * vec2(0.11, 0.9) + time * 0.6);
-        c = mix(NAVY * 0.16, skyAt(reflect(dir, vec3(0, 1, 0))) * 0.7, 0.12 + 0.5 * pow(1.0 - abs(dir.y), 4.0));
-        c += (ICE * 0.5 + TEAL) * ripple * exp(inside / 95.0) * 0.6;
+        c = mix(NAVY * 0.3, skyAt(reflect(dir, vec3(0, 1, 0))) * 0.7, 0.16 + 0.5 * pow(1.0 - abs(dir.y), 4.0));
+        c += (ICE * 0.5 + TEAL) * ripple * (exp(inside / 95.0) * 0.9 + 0.16);
+        // Finger piers all along the shore, each with a string of lights around its edge.
+        float berth = (p.y > 0.0 ? atan(tip.y, tip.x) * 430.0 : p.y) / 38.0, slot = abs(fract(berth) - 0.5) * 38.0, longest = 30.0 + 26.0 * hash2(vec2(floor(berth), 3.0));
+        float pier = min(7.5 - slot, inside + longest) * step(0.25, hash2(vec2(floor(berth), 8.0))), w4 = max(1.0, fwidth(p.x));
+        if (pier > 0.0) c = TEAL * 0.2 + ICE * 0.42 * (1.0 - smoothstep(0.0, w4 * 1.4, pier));
         c += ICE * 0.35 * exp(-abs(inside) / 5.0);                                                  // the lit waterfront
       } else {
         float a = max(abs(p.y) - 60.0, 0.0), gx = p.x - 62.0 * sin(a * 0.0042) * sign(p.y);
@@ -351,7 +379,7 @@ export function createCity(renderer, W, H, dpr, small) {
             uv += vec2(away.y * -0.05, 0.085 * away.x + 0.03) * rings;
           }
           vec3 r = vec3(0.0);
-          for (int i = 0; i < 6; i++) r += texture2D(mirror, uv + vec2(0.0, (float(i) - 1.5) * 0.028 * rough)).rgb; // wet asphalt smears light downward
+          for (int i = 0; i < 6; i++) r += texture2D(mirror, uv + vec2(0.0, (float(i) - 1.5) * 0.028 * rough), 3.0 * smoothstep(0.55, 0.85, ripple)).rgb; // wet asphalt smears light downward
           r /= 6.0;
           float shine = 0.16 + 0.84 * pow(1.0 - max(0.0, -dir.y), 4.0);
           vec3 asphalt = NAVY * 0.1 + TEAL * 0.07 * noise2(p * 7.0) + ICE * 0.02 * exp(-abs(abs(p.y) - 7.4) / 1.2);
@@ -397,13 +425,17 @@ export function createCity(renderer, W, H, dpr, small) {
   labelGeometry.setAttribute("uv", plane.getAttribute("uv"));
   labelGeometry.setIndex(plane.index);
   labelGeometry.setAttribute("place", new THREE.InstancedBufferAttribute(new Float32Array(90 * 4), 4));
+  labelGeometry.setAttribute("seen", new THREE.InstancedBufferAttribute(new Float32Array(90 * 4), 4));
   labelGeometry.instanceCount = 0;
-  const labels = add(labelGeometry, material(/* glsl */ `attribute vec4 place; varying vec2 vUv; varying float show; uniform vec3 eye;
+  const labels = add(labelGeometry, material(/* glsl */ `attribute vec4 place, seen; varying vec2 vUv; varying float show; uniform vec3 eye; uniform float time;
     void main() {
       float d = distance(place.xyz, eye), size = clamp(d * 0.021, 1.6, 7.0); // stays about the same size on screen
       vec4 p = viewMatrix * vec4(place.xyz, 1.0);
       p.xy += (position.xy + vec2(0.0, 0.7)) * vec2(size * 5.6, size);
       show = smoothstep(16.0, 40.0, d) * (1.0 - smoothstep(330.0, 480.0, d));
+      // Only while its roof is in plain view: "seen" says so at four moments, and it fades in between.
+      float at = clamp((time - 2.5) / 0.35, 0.0, 3.0);
+      show *= smoothstep(0.35, 1.0, dot(seen, max(vec4(0.0), 1.0 - abs(at - vec4(0.0, 1.0, 2.0, 3.0)))));
       vUv = (vec2(mod(place.w, 4.0), floor(place.w / 4.0)) + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 1.0 / 22.0);
       vUv.y = 1.0 - vUv.y;
       gl_Position = projectionMatrix * p;
@@ -413,7 +445,7 @@ export function createCity(renderer, W, H, dpr, small) {
 
   scene.add(sky, solid);
   build(null);
-  trash.push(box, plane);
+  trash.push(box, plane, cone);
 
   // ---------- Lays out every building. Run once empty, and again when the data arrives. ----------
   function build(market) {
@@ -460,6 +492,7 @@ export function createCity(renderer, W, H, dpr, small) {
         named.push({ symbol, t, lot });
       }
     });
+    const tips = [], tipSizes = [];
     for (const lot of lots) {
       const own = lot.ticker && signOf(lot.ticker), m = own || (mood[lot.sector] ?? 0), strength = own ? 1 : Math.abs(m) * 0.45;
       const color = m >= 0 ? UP : DOWN, lit = 0.2 + 0.34 * rnd();
@@ -472,10 +505,36 @@ export function createCity(renderer, W, H, dpr, small) {
         info.push(lot.seed + n, lit, strength, last ? 1 : 0.35);
         y += height;
       });
+      if (lot.onWall || lot.ticker || lot.h < 75) continue; // named towers keep a flat roof for their label
+      const top = steps.at(-1)[1], w = lot.w * top, d = lot.d * top, pick = (lot.seed * 7.3) % 1;
+      if (pick < 0.42) { tips.push(lot.x, y, lot.z); tipSizes.push(w * 0.92, Math.min(w, d) * (0.5 + pick * 2), d * 0.92); }
+      if (pick > 0.3 && pick < 0.55) { tips.push(lot.x, y, lot.z); tipSizes.push(2.4, 26 + 60 * pick, 2.4); }
     }
+    crowns.setAttribute("at", new THREE.InstancedBufferAttribute(new Float32Array(tips), 3));
+    crowns.setAttribute("size", new THREE.InstancedBufferAttribute(new Float32Array(tipSizes), 3));
+    crowns.instanceCount = tips.length / 3;
     const set = (name, values, n) => geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(values), n));
     set("at", at, 3); set("size", size, 3); set("tint", tint, 3); set("info", info, 4);
     geometry.instanceCount = at.length / 3;
+    // Which rooftop labels can be seen, at four moments of the dive: no tower may stand between
+    // the camera and the label's left end, middle or right end.
+    const clear = ([ex, ey, ez], x, y, z, lot) => {
+      const dx = x - ex, dy = y - ey, dz = z - ez;
+      for (let i = 0; i < at.length; i += 3) {
+        if (at[i + 1] + size[i + 1] < y || (at[i] === lot.x && at[i + 2] === lot.z)) continue;
+        let near = 0, far = 1;
+        for (const [p, d, low, high] of [[ex, dx, at[i] - size[i] / 2, at[i] + size[i] / 2], [ey, dy, at[i + 1], at[i + 1] + size[i + 1]], [ez, dz, at[i + 2] - size[i + 2] / 2, at[i + 2] + size[i + 2] / 2]]) {
+          const a = (low - p) / d, b = (high - p) / d;
+          near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b));
+        }
+        if (near < far) return false;
+      }
+      return true;
+    };
+    for (const n of named) n.seen = [2.5, 2.85, 3.2, 3.55].map((t) => {
+      const eye = eyeAt(t), wide = 2.5 * Math.min(7, Math.max(1.6, 0.021 * Math.hypot(n.lot.x - eye[0], n.lot.h - eye[1], n.lot.z - eye[2])));
+      return +[0, -wide, wide].every((off) => clear(eye, n.lot.x, n.lot.h + 1.5, n.lot.z + off, n.lot));
+    });
     if (named.length) (document.fonts?.load("600 26px Inter") ?? Promise.resolve()).then(() => writeLabels(named), () => writeLabels(named));
   }
 
@@ -486,7 +545,9 @@ export function createCity(renderer, W, H, dpr, small) {
     g.font = "600 25px Inter, system-ui, sans-serif";
     g.textBaseline = "middle";
     g.letterSpacing = "0.6px";
-    named.slice(0, 88).forEach(({ symbol, t, lot }, i) => {
+    const seen = labelGeometry.getAttribute("seen");
+    named.slice(0, 88).forEach(({ symbol, t, lot, seen: when }, i) => {
+      seen.setXYZW(i, ...when);
       const name = labelOf(symbol), { text: change, dir } = formatChange(t);
       const wide = g.measureText(name).width, all = wide + (change ? 10 + g.measureText(change).width : 0);
       const x = (i % 4) * 256 + (256 - all) / 2, y = (Math.floor(i / 4) + 0.5) * row;
@@ -496,7 +557,7 @@ export function createCity(renderer, W, H, dpr, small) {
       g.fillText(change, x + wide + 10, y);
       place.setXYZW(i, lot.x, lot.h, lot.z, i);
     });
-    place.needsUpdate = true;
+    place.needsUpdate = seen.needsUpdate = true;
     labelGeometry.instanceCount = Math.min(88, named.length);
     sheetTexture.needsUpdate = true;
   }
@@ -515,6 +576,7 @@ export function createCity(renderer, W, H, dpr, small) {
       labels.visible = t > 2.2 && t < HIT;
       ripple.value = t - HIT;
       blurry.value = smooth(ramp(t, 4.85, 5.3));
+      calm.value = 1 - 0.9 * smooth(ramp(t, 5.4, 5.75));
       splash.update(t);
       // The street's reflection: the same buildings, seen by a camera mirrored below the ground.
       wet.value = smooth(ramp(camera.position.y, 330, 130));

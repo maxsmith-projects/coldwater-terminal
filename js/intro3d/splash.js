@@ -17,13 +17,14 @@ const CROWN = /* glsl */ `
   }
 `;
 const WATER = /* glsl */ `
-  uniform sampler2D mirror; uniform vec2 screen; uniform vec3 eye;
+  uniform sampler2D mirror; uniform vec2 screen; uniform vec3 eye; uniform float since;
   // What the city looks like through this bit of water, bent by the way its surface faces.
   vec3 water(vec3 n, vec3 toEye, float thick) {
     vec2 uv = gl_FragCoord.xy / screen; uv.y = 1.0 - uv.y;
+    float soft = 4.0 * smoothstep(0.5, 0.82, since);                    // too close to focus on, just before the lens goes under
     vec2 off = (viewMatrix * vec4(n, 0.0)).xy;
-    vec3 through = texture2D(mirror, clamp(uv + off * vec2(0.16, -0.22), 0.01, 0.99)).rgb;
-    vec3 bounced = texture2D(mirror, clamp(vec2(0.5, 0.42) + off * vec2(0.42, -0.36), 0.01, 0.99)).rgb;
+    vec3 through = texture2D(mirror, clamp(uv + off * vec2(0.16, -0.22), 0.01, 0.99), soft).rgb;
+    vec3 bounced = texture2D(mirror, clamp(vec2(0.5, 0.42) + off * vec2(0.42, -0.36), 0.01, 0.99), soft).rgb;
     float edge = pow(1.0 - abs(dot(n, toEye)), 3.0);
     vec3 c = through * (0.7 - 0.35 * thick) + bounced * (0.3 + 0.9 * edge) + (ICE * 0.5 + TEAL * 0.2) * edge;
     c += FROST * 2.4 * pow(max(0.0, dot(reflect(-toEye, n), normalize(vec3(-0.8, 0.5, 0.3)))), 60.0);   // sparkle from the floodlit church
@@ -59,7 +60,7 @@ export function createSplash(small, shared) {
       vWorld = p; vNormal = normalize(cross(dv, da)); vAt = vec2(a, v);
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`, /* glsl */ `
-    uniform float since; varying vec3 vWorld, vNormal; varying vec2 vAt;
+    varying vec3 vWorld, vNormal; varying vec2 vAt;
     void main() {
       vec3 toEye = normalize(eye - vWorld), n = normalize(vNormal);
       n = normalize(n + 0.35 * vec3(noise2(vAt * vec2(9.0, 3.0)) - 0.5, 0.0, noise2(vAt * vec2(9.0, 3.0) + 20.0) - 0.5)); // streaks of flowing water

@@ -95,18 +95,18 @@ export async function createStage({ W, H, forced }) {
 
   const u = {
     picture: { value: picture.texture }, soft: { value: soft[1].texture }, glow: { value: glow[1].texture },
-    depth: { value: picture.depthTexture }, focus: { value: new THREE.Vector3(10, 30, 0) }, // sharp up to x, fully soft at y, strength z
+    depth: { value: picture.depthTexture }, close: { value: new THREE.Vector2(30, 0) }, focus: { value: new THREE.Vector3(10, 30, 0) }, // close: soft nearer than x, strength y; focus: sharp up to x, fully soft at y, strength z
     lens: { value: new THREE.Vector2(camera.near, camera.far) },
     size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 }, line: { value: 0 }, rush: { value: 0 },
     drop: { value: new THREE.Vector3() }, shape: { value: new THREE.Vector3() }, flashAt: { value: new THREE.Vector2(0.36, 0.62) },
   };
   const final = screenPass(/* glsl */ `
-    uniform sampler2D picture, soft, glow, depth; uniform vec2 size, flashAt, lens; uniform float t, flash, finish, dim, rush, line; uniform vec3 drop, shape, focus;
+    uniform sampler2D picture, soft, glow, depth; uniform vec2 size, flashAt, lens, close; uniform float t, flash, finish, dim, rush, line; uniform vec3 drop, shape, focus;
     vec3 world(vec2 uv) {
       vec3 c = texture2D(picture, uv).rgb;
-      if (focus.z > 0.0 && (uv.y >= line || line >= 1.0)) { // focus: the further something is behind the subject, the softer it gets
+      if (focus.z + close.y > 0.0 && (uv.y >= line || line >= 1.0)) { // focus: things far behind the subject, or right by the lens, are soft
         float z = texture2D(depth, uv).r, away = lens.x * lens.y / (lens.y - z * (lens.y - lens.x));
-        c = mix(c, texture2D(soft, uv).rgb, focus.z * smoothstep(focus.x, focus.y, away));
+        c = mix(c, texture2D(soft, uv).rgb, max(focus.z * smoothstep(focus.x, focus.y, away), close.y * smoothstep(close.x, close.x * 0.3, away)));
       }
       return c + texture2D(glow, uv).rgb * vec3(0.42, 0.62, 0.72) * finish;
     }
@@ -169,7 +169,7 @@ export async function createStage({ W, H, forced }) {
     }`, u);
   const finalScene = new THREE.Scene().add(final);
 
-  const storm = createStorm(renderer, W, H, dpr, small), city = createCity(renderer, W, H, dpr, small);
+  const storm = createStorm(renderer, W, H, dpr, small), city = createCity(renderer, W, H, dpr, small, (t) => [path.east(t), path.height(t), path.south(t)]);
   const ocean = createOcean(W, H, dpr, small);
   let preparing = null, given = false, givenOcean = false, cityReady = false, late = 0, lastLook = 0;
 
@@ -186,10 +186,12 @@ export async function createStage({ W, H, forced }) {
       return Math.max(0, (gate - t) / 0.4);
     },
     // The real market data, once for each scene, and only while that scene is still out of sight.
+    // One per frame, so no single frame has to do it all. Returns true if this frame did some.
     setData(market, t) {
-      if (!market) return;
-      if (!given && t < CITY) { given = true; city.build(market); }
-      if (!givenOcean && t < DIVE - 0.4) { givenOcean = true; ocean.build(market); }
+      if (!market) return false;
+      if (!given && t < CITY) { given = true; city.build(market); return true; }
+      if (!givenOcean && t < DIVE - 0.4) { givenOcean = true; ocean.build(market); return true; }
+      return false;
     },
     // Where the finished name stands on the page, so the whale's lines can land exactly there.
     titleMiddle: small ? 0.56 : 0.6,
@@ -236,8 +238,9 @@ export async function createStage({ W, H, forced }) {
       const near = u.finish.value * (above ? smooth(ramp(t, 4.7, 5.15)) : 0.85 * smooth(ramp(t, TIMES.READY - 0.3, TIMES.READY + 0.5)));
       if (above) u.focus.value.set(path.east(t) + 2.5, path.east(t) + 16, near);
       else u.focus.value.set(ocean.distance + 5, ocean.distance + 40, near);
+      u.close.value.set(lerp(70, 26, smooth(ramp(t, 3.4, 4.3))), 0.85 * u.finish.value * smooth(ramp(t, 3.1, 3.7)) * (1 - smooth(ramp(t, 4.6, 4.9)))); // walls rushing past on the dive
       u.line.value = line;
-      if (near > 0) for (const r of [1.5, 2.2]) { blurInto(soft[0], soft[1], r, 0); blurInto(soft[1], soft[0], 0, r); }
+      if (near > 0 || u.close.value.y > 0) for (const r of [1.5, 2.2]) { blurInto(soft[0], soft[1], r, 0); blurInto(soft[1], soft[0], 0, r); }
 
       // The droplet wobbles as it forms, then stretches a little as it falls.
       const born = Math.max(0, t - 0.1), wobble = Math.exp(-born * 2.1);
