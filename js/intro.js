@@ -268,7 +268,7 @@ function play(stage) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, W, H);
-    if (t >= TITLE) { drawTitle(); drawReadouts(); }
+    if (t >= TITLE && title) { drawTitle(); drawReadouts(); }
     if (t >= EXIT) crossFade();
     if (freeze !== null && stage.ready && getMarket() && config && title && ++still === 5) root.dataset.frozen = "1";
   }
