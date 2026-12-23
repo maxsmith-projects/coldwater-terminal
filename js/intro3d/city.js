@@ -7,6 +7,7 @@
 // change, a little taller for a bigger market value, with its name on the roof.
 
 import { THREE, COMMON, UP, DOWN, screenPass } from "./shared.js";
+import { createSplash, HIT } from "./splash.js";
 import { ramp, smooth } from "../intro.js";
 import { formatChange, displaySymbol } from "../format.js";
 
@@ -88,6 +89,7 @@ const FACADE = /* glsl */ `
 
 export function createCity(renderer, W, H, dpr, small) {
   const eye = { value: new THREE.Vector3() }, time = { value: 0 };
+  const ripple = { value: -1 }, blurry = { value: 0 }; // time since the splash, and how out of focus the far lights are
   const scene = new THREE.Scene(), mirrored = new THREE.Scene(); // mirrored: what the wet street reflects
   const solid = new THREE.Group();
   const trash = [];
@@ -265,20 +267,24 @@ export function createCity(renderer, W, H, dpr, small) {
     lights.push(x, 24, z, 2.6, 0.9, x, 26 + sag, z, 2, 0.6);
   }
   for (let y = 334; y < 424; y += 6) lights.push(WTC[0], y, WTC[1], 3.4, 1.1);
-  for (let x = -130; x < 420; x += 19) for (const side of [-1, 1]) if (Math.abs(x) > 8) lights.push(x, 5.4, side * 7.4, 0.8, 2.6);
+  for (let x = -130; x < 420; x += 19) for (const side of [-1, 1]) if (Math.abs(x) > 8) lights.push(x, 5.4, side * 6.8, 0.8, 2.6);
   const dots = new THREE.BufferGeometry(), dotData = new THREE.InterleavedBuffer(new Float32Array(lights), 5);
   dots.setAttribute("position", new THREE.InterleavedBufferAttribute(dotData, 3, 0));
   dots.setAttribute("look", new THREE.InterleavedBufferAttribute(dotData, 2, 3));
-  const lamps = new THREE.Points(dots, material(/* glsl */ `attribute vec2 look; uniform float scale; varying vec3 vWorld; varying float power;
+  const lamps = new THREE.Points(dots, material(/* glsl */ `attribute vec2 look; uniform float scale, blurry; varying vec3 vWorld; varying float power;
     void main() {
       vWorld = position; vec4 p = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p;
-      float size = look.x * scale / max(1.0, -p.z); gl_PointSize = clamp(size, 1.6, 90.0); power = look.y * min(1.0, size / 1.6 + 0.25);
-    }`, /* glsl */ `varying vec3 vWorld; varying float power;
+      float size = look.x * scale / max(1.0, -p.z); float disc = blurry * scale * 0.045 * smoothstep(8.0, 60.0, -p.z);   // out of focus: a wide, even disc
+      gl_PointSize = clamp(size + disc, 1.6, 120.0); 
+      // The same light spread over a wider disc is dimmer. Distant lamps, which overlap, fade most.
+      power = look.y * min(1.0, size / 1.6 + 0.25) * mix(1.0, 0.3 * smoothstep(95.0, 15.0, -p.z) + 0.003, blurry);
+      if (blurry > 0.0) { vec4 near = projectionMatrix * vec4(p.xyz * 0.72, 1.0); gl_Position.z = near.z / near.w * gl_Position.w; } // so walls don't cut the discs
+    }`, /* glsl */ `uniform float blurry; varying vec3 vWorld; varying float power;
     void main() {
-      float d = length(gl_PointCoord - 0.5) * 2.0, glow = exp(-d * d * 7.0) - 0.001;
+      float d = length(gl_PointCoord - 0.5) * 2.0, glow = mix(exp(-d * d * 7.0) - 0.001, (0.55 + 0.45 * d * d) * (1.0 - smoothstep(0.88, 1.0, d)), blurry);
       if (d > 1.0) discard;
       gl_FragColor = vec4(mix(ICE, FROST, 0.5) * glow * power * exp(-distance(vWorld, eye) / 1500.0), 1.0);
-    }`, { scale: { value: 1 } }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    }`, { scale: { value: 1 }, blurry }, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   lamps.frustumCulled = false;
   lamps.renderOrder = 5;
   trash.push(dots);
@@ -292,7 +298,7 @@ export function createCity(renderer, W, H, dpr, small) {
       fold = cos(uv.x * 5.0 + free * 3.0 - time * 3.4);
       vWorld = vec3(-24.0 + wave * (0.25 + free * 1.3), 9.0 + uv.y * 13.0 + (0.5 - uv.x) * 1.0, 9.6 - uv.x * 7.6);
       gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
-    }`, /* glsl */ `varying vec2 vUv; varying vec3 vWorld; varying float fold;
+    }`, /* glsl */ `uniform float blurry; varying vec2 vUv; varying vec3 vWorld; varying float fold;
     void main() {
       // Hung from above, so the stripes run downward and the blue field is at the top left.
       vec2 p = vUv; float stripe = step(0.5, fract(p.x * 6.5));
@@ -301,9 +307,9 @@ export function createCity(renderer, W, H, dpr, small) {
         vec2 g = vec2(p.x / 0.538 * 5.0, (p.y - 0.6) / 0.4 * 6.0); g.x += 0.5 * mod(floor(g.y), 2.0);
         c = mix(vec3(0.012, 0.03, 0.09), vec3(0.45, 0.52, 0.56), 1.0 - smoothstep(0.1, 0.2, length(fract(g) - 0.5)));
       }
-      c *= (0.55 + 0.3 * fold) * (0.3 + 0.6 * (1.0 - p.y));
+      c *= (1.0 - 0.6 * blurry) * (0.55 + 0.3 * fold) * (0.3 + 0.6 * (1.0 - p.y));
       gl_FragColor = vec4(haze(c * 1.05, vWorld), 1.0);
-    }`, {}, { side: THREE.DoubleSide }));
+    }`, { blurry }, { side: THREE.DoubleSide }));
 
   // ---------- Ground: rivers, streets, and Wall Street's wet surface ----------
   const reflection = new THREE.WebGLRenderTarget(Math.ceil(W * dpr / 3), Math.ceil(H * dpr / 3), { type: THREE.HalfFloatType });
@@ -311,7 +317,7 @@ export function createCity(renderer, W, H, dpr, small) {
   const wet = { value: 0 }, screen = { value: new THREE.Vector2(W * dpr, H * dpr) };
   add(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), material(/* glsl */ `varying vec3 vWorld;
     void main() { vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`, /* glsl */ `
-    uniform sampler2D mirror; uniform vec2 screen; uniform float wet, time; varying vec3 vWorld;
+    uniform sampler2D mirror; uniform vec2 screen; uniform float wet, time, ripple; varying vec3 vWorld;
     float street(float v, float size, float halfWidth) { float d = abs(fract(v / size + 0.5) - 0.5) * size, w = fwidth(v); return (1.0 - smoothstep(halfWidth - w, halfWidth + w, d)) * min(1.0, halfWidth * 1.6 / w); }
     void main() {
       vec2 p = vWorld.xz; float south = max(p.y, 0.0), north = max(-p.y, 0.0), s = sqrt(max(0.0, 1.0 - pow(south / 440.0, 2.0)));
@@ -335,20 +341,30 @@ export function createCity(renderer, W, H, dpr, small) {
         // Close up: dark asphalt, wet everywhere, with still puddles.
         if (wet > 0.0) {
           float puddle = smoothstep(0.42, 0.6, noise2(p * 0.21 + 3.0) * 0.65 + noise2(p * 0.9) * 0.35);
-          puddle = max(puddle, 1.0 - smoothstep(3.0, 5.2, length(p * vec2(1.0, 1.25)) + noise2(p * 0.8) * 1.6)); // the one the droplet hits
+          puddle = max(puddle, 1.0 - smoothstep(6.5, 9.0, length(p * vec2(0.72, 1.25)) + noise2(p * 0.8) * 1.6)); // the one the droplet hits
           float rough = (1.0 - puddle) * 0.9 + 0.06, near = 1.0 / (1.0 + distance(eye, vWorld) * 0.05);
           vec2 uv = gl_FragCoord.xy / screen; uv.y = 1.0 - uv.y;
           uv += (vec2(noise2(p * 2.3 + time * 0.5), noise2(p * 2.3 + 40.0)) - 0.5) * vec2(0.02, 0.07) * (0.15 + rough) * near;
+          // Rings spreading from the splash tilt the surface, so the reflected lights wobble.
+          float rings = 0.0, reach = length(p);
+          if (ripple > 0.0) {
+            float edge = 0.5 + ripple * 5.2;
+            rings = sin((reach - ripple * 5.2) * 5.5) * exp(-pow((reach - edge * 0.62) / (0.35 + edge * 0.42), 2.0)) * exp(-ripple * 0.9);
+            vec2 away = p / max(reach, 0.01);
+            uv += vec2(away.y * -0.05, 0.085 * away.x + 0.03) * rings;
+          }
           vec3 r = vec3(0.0);
           for (int i = 0; i < 6; i++) r += texture2D(mirror, uv + vec2(0.0, (float(i) - 1.5) * 0.028 * rough)).rgb; // wet asphalt smears light downward
           r /= 6.0;
           float shine = 0.16 + 0.84 * pow(1.0 - max(0.0, -dir.y), 4.0);
           vec3 asphalt = NAVY * 0.1 + TEAL * 0.07 * noise2(p * 7.0) + ICE * 0.02 * exp(-abs(abs(p.y) - 7.4) / 1.2);
-          c = mix(c, asphalt + r * shine * mix(0.55, 1.05, puddle), wet);
+          c = mix(c, asphalt + r * shine * mix(0.55, 1.05, puddle) + (ICE * 0.5 + TEAL * 0.2) * pow(max(0.0, rings), 5.0) * puddle, wet);
         }
       }
       gl_FragColor = vec4(haze(c, vWorld), 1.0);
-    }`, { mirror: { value: reflection.texture }, screen, wet }), scene);
+    }`, { mirror: { value: reflection.texture }, screen, wet, ripple }), scene);
+  const splash = createSplash(small, { mirror: { value: reflection.texture }, screen, eye });
+  scene.add(splash.group);
 
   // ---------- Rain: thin streaks in a box that travels with the camera ----------
   const drops = small ? 420 : 1100, rainGeometry = new THREE.InstancedBufferGeometry(), plane = new THREE.PlaneGeometry(1, 1);
@@ -499,7 +515,10 @@ export function createCity(renderer, W, H, dpr, small) {
       lamps.material.uniforms.scale.value = H * dpr * camera.projectionMatrix.elements[5] * 0.5;
       rainPower.value = 0.26 * smooth(ramp(t, 1.7, 2.6));
       rainLength.value = 1.6 + Math.min(5, speed * 0.012);
-      labels.visible = t > 2.2;
+      labels.visible = t > 2.2 && t < HIT;
+      ripple.value = t - HIT;
+      blurry.value = smooth(ramp(t, 4.85, 5.3));
+      splash.update(t);
       // The street's reflection: the same buildings, seen by a camera mirrored below the ground.
       wet.value = smooth(ramp(camera.position.y, 330, 130));
       if (wet.value > 0) {
@@ -518,7 +537,7 @@ export function createCity(renderer, W, H, dpr, small) {
       }
       rain.visible = rainPower.value > 0;
     },
-    dispose() { for (const x of trash) x.dispose(); },
+    dispose() { splash.dispose(); for (const x of trash) x.dispose(); },
   };
 }
 

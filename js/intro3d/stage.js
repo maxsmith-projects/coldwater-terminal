@@ -3,12 +3,13 @@
 // picture is worked out from `t` alone, so any moment can be frozen with ?intro=3d&at=4.2.
 
 import { THREE, curve, screenPass } from "./shared.js";
-import { ramp, smooth, expoOut } from "../intro.js";
+import { lerp, ramp, smooth, expoOut } from "../intro.js";
 import { createStorm, lightning } from "./storm.js";
 import { createCity } from "./city.js";
+import { HIT } from "./splash.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
-const TIMES = { TITLE: 5.0, READY: 5.8, EXIT: 7.8, END: 8.6 };
+const TIMES = { TITLE: 6.1, READY: 6.9, EXIT: 8.9, END: 9.7 };
 const CITY = 1.55; // when the first of the city can be seen through the clouds
 
 // ---------- The camera: one unbroken move ----------
@@ -17,10 +18,10 @@ const CITY = 1.55; // when the first of the city can be seen through the clouds
 // steady speed even though it covers 1,700 units and ends a step from the ground.
 const log = (keys) => { const c = curve(keys.map(([t, v]) => [t, Math.log(v)])); return (t) => Math.exp(c(t)); };
 const path = {
-  height: log([[0, 1640], [0.8, 1600], [1.4, 1400], [2, 1040], [2.6, 640], [3.2, 310], [3.7, 124], [4.3, 34], [4.7, 11], [5, 3.2]]),
-  east: log([[0, 420], [0.8, 400], [1.4, 330], [2, 230], [2.6, 215], [3.2, 240], [3.7, 222], [4.3, 128], [4.7, 58], [5, 13]]),
+  height: log([[0, 1640], [0.8, 1600], [1.4, 1400], [2, 1040], [2.6, 640], [3.2, 310], [3.7, 124], [4.3, 34], [4.7, 11], [5, 3.1], [5.35, 1.7], [5.65, 1.05], [5.92, 0.09], [6, 0.05]]),
+  east: log([[0, 420], [0.8, 400], [1.4, 330], [2, 230], [2.6, 215], [3.2, 240], [3.7, 222], [4.3, 128], [4.7, 58], [5, 12.5], [5.35, 7.4], [5.65, 5.2], [5.92, 3.1], [6, 2.7]]),
   south: curve([[0, 130], [1.4, 110], [2.2, 60], [3.2, 0], [5, 0]]),
-  pitch: curve([[0, -5], [0.7, -9], [1.4, -38], [2, -72], [2.6, -70], [3.2, -52], [3.7, -29], [4.3, -11], [4.7, -5], [5, -6]]),
+  pitch: curve([[0, -5], [0.7, -9], [1.4, -38], [2, -72], [2.6, -70], [3.2, -52], [3.7, -29], [4.3, -11], [4.7, -5], [5, -9], [5.35, -7], [5.65, -4], [6, -6]]),
   yaw: curve([[0, 34], [1.2, 26], [2.4, 8], [3.2, 0], [5, 0]]),
 };
 
@@ -56,6 +57,7 @@ export async function createStage({ W, H, forced }) {
   // The scene is drawn here first, then the final pass turns it into the finished picture.
   const w = canvas.width, h = canvas.height, half = { type: THREE.HalfFloatType, depthBuffer: false };
   const picture = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+  picture.depthTexture = new THREE.DepthTexture(w, h);
   const soft = [0, 1].map(() => new THREE.WebGLRenderTarget(w >> 2, h >> 2, half));  // a blurred copy, for focus
   const glow = [0, 1].map(() => new THREE.WebGLRenderTarget(w >> 4, h >> 4, half));  // a much blurrier one, for glow
 
@@ -78,12 +80,21 @@ export async function createStage({ W, H, forced }) {
 
   const u = {
     picture: { value: picture.texture }, soft: { value: soft[1].texture }, glow: { value: glow[1].texture },
+    depth: { value: picture.depthTexture }, focus: { value: new THREE.Vector3(10, 30, 0) }, // sharp up to x, fully soft at y, strength z
+    lens: { value: new THREE.Vector2(camera.near, camera.far) },
     size: { value: new THREE.Vector2(w, h) }, t: { value: 0 }, flash: { value: 0 }, finish: { value: 1 }, dim: { value: 0 }, rush: { value: 0 },
     drop: { value: new THREE.Vector3() }, shape: { value: new THREE.Vector3() }, flashAt: { value: new THREE.Vector2(0.36, 0.62) },
   };
   const final = screenPass(/* glsl */ `
-    uniform sampler2D picture, soft, glow; uniform vec2 size, flashAt; uniform float t, flash, finish, dim, rush; uniform vec3 drop, shape;
-    vec3 world(vec2 uv) { return texture2D(picture, uv).rgb + texture2D(glow, uv).rgb * vec3(0.42, 0.62, 0.72) * finish; }
+    uniform sampler2D picture, soft, glow, depth; uniform vec2 size, flashAt, lens; uniform float t, flash, finish, dim, rush; uniform vec3 drop, shape, focus;
+    vec3 world(vec2 uv) {
+      vec3 c = texture2D(picture, uv).rgb;
+      if (focus.z > 0.0) { // focus: the further something is behind the subject, the softer it gets
+        float z = texture2D(depth, uv).r, away = lens.x * lens.y / (lens.y - z * (lens.y - lens.x));
+        c = mix(c, texture2D(soft, uv).rgb, focus.z * smoothstep(focus.x, focus.y, away));
+      }
+      return c + texture2D(glow, uv).rgb * vec3(0.42, 0.62, 0.72) * finish;
+    }
 
     // The droplet is a real lens: each point inside it shows the scene behind, upside
     // down and squeezed, with a little color separation at the rim.
@@ -174,10 +185,22 @@ export async function createStage({ W, H, forced }) {
         for (const r of [1, 1.3]) { blurInto(glow[0], glow[1], r, 0); blurInto(glow[1], glow[0], 0, r); }
       }
 
+      // Near the street the camera's focus tightens on the droplet, then on the crown.
+      const near = u.finish.value * smooth(ramp(t, 4.7, 5.15));
+      u.focus.value.set(camera.position.x + 2.5, camera.position.x + 16, near);
+      if (near > 0) for (const r of [1.5, 2.2]) { blurInto(soft[0], soft[1], r, 0); blurInto(soft[1], soft[0], 0, r); }
+
       // The droplet wobbles as it forms, then stretches a little as it falls.
       const born = Math.max(0, t - 0.1), wobble = Math.exp(-born * 2.1);
       u.drop.value.set(drop.x(t) * w, drop.y(t) * h, drop.size(t) * Math.min(w, h) * (0.6 + 0.4 * expoOut(ramp(t, 0.05, 0.7))));
       u.shape.value.set(0.16 * wobble * Math.cos(born * 13) - 0.035 * smooth(ramp(t, 1.0, 1.7)), 0.07 * wobble * Math.sin(born * 17), 0.05 * smooth(ramp(t, 1.0, 1.6)));
+      // Its last moment: it drops onto the exact spot on the street where the crown rises.
+      if (t > 4.6) {
+        const k = ramp(t, 4.6, HIT), spot = new THREE.Vector3(0, 0.3 + 1.6 * (1 - k * k), 0).project(camera), fall = smooth(k);
+        u.drop.value.x = lerp(u.drop.value.x, (spot.x * 0.5 + 0.5) * w, fall);
+        u.drop.value.y = lerp(u.drop.value.y, (spot.y * 0.5 + 0.5) * h, fall);
+        u.drop.value.z = t > HIT + 0.02 ? 0 : lerp(u.drop.value.z, 0.5 * h * camera.projectionMatrix.elements[5] / 2 / camera.position.length(), k ** 4);
+      }
       u.t.value = t;
       u.flash.value = lightning(t);
       u.rush.value = u.finish.value * smooth(ramp(t, 3.0, 4.1)) * (1 - smooth(ramp(t, 4.65, 5)));
@@ -190,7 +213,7 @@ export async function createStage({ W, H, forced }) {
       canvas.removeEventListener("webglcontextlost", lost);
       storm.dispose();
       city.dispose();
-      for (const x of [picture, ...soft, ...glow, blur.material, final.material]) x.dispose();
+      for (const x of [picture, picture.depthTexture, ...soft, ...glow, blur.material, final.material]) x.dispose();
       renderer.dispose();
       renderer.forceContextLoss(); // hand the graphics memory back right away
     },
@@ -211,7 +234,7 @@ export async function createStage({ W, H, forced }) {
   // graphics chip has everything ready and its first real frame doesn't stutter.
   async function rehearse() {
     const eye = camera.clone();
-    for (const t of [2, 4.6]) {
+    for (const t of [2, 4.6, 5.4]) {
       await new Promise(requestAnimationFrame);
       if (stage.gone) return;
       place(eye, t);
