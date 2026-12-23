@@ -11,13 +11,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
   <link rel="stylesheet" href="styles.css">
+  <!-- Three.js, used only by the 3D intro. The checksums make the browser refuse a changed file. -->
+  <script type="importmap">
+    {
+      "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" },
+      "integrity": {
+        "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js": "sha384-QHQk1LzjJlJYNdthXjKCmffpDRZL3EqJ7LfqBzyKyvGgjAYM2ZVuYtFGg42NcAJ/",
+        "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.core.min.js": "sha384-rx+KIp/9ptjArhnFAcpVoOc/ynktDsRtRJKIbC7YVKylEvFu8sgmzk9RmQ+CIV48"
+      }
+    }
+  </script>
   <script>
     // Decides before the first paint whether the opening intro (js/intro.js) plays, so the
     // dashboard never flashes first. It plays every time the site is opened, but not on a
     // refresh or the back/forward buttons. ?intro always plays it; reduced motion never does.
+    // ?intro=3d or ?intro=2d picks a version. Otherwise 3D is tried where it's likely to run well.
     (function () {
       var how = (performance.getEntriesByType("navigation")[0] || {}).type;
-      var forced = new URLSearchParams(location.search).has("intro");
+      var params = new URLSearchParams(location.search);
+      var forced = params.has("intro"), version = params.get("intro");
       if (!forced && (how === "reload" || how === "back_forward")) return;
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       var root = document.documentElement;
@@ -26,6 +38,23 @@
       setTimeout(function () {
         if (!document.querySelector(".intro")) root.classList.remove("intro-on");
       }, 3000);
+
+      var net = navigator.connection || {};
+      var try3d = version === "3d" || (version !== "2d" && window.WebGL2RenderingContext && !net.saveData &&
+        !/2g|3g/.test(net.effectiveType || "") && !(navigator.deviceMemory < 4) && !(navigator.hardwareConcurrency < 4));
+      if (!try3d) return;
+      root.dataset.intro3d = version === "3d" ? "forced" : "try";
+      // Start the 3D downloads now: js/intro.js gives them 0.8 seconds, then plays the 2D intro.
+      var map = JSON.parse(document.querySelector("script[type=importmap]").textContent);
+      Object.keys(map.integrity).concat(["stage", "shared", "storm", "city", "splash", "ocean", "whale", "name"].map(function (name) {
+        return "js/intro3d/" + name + ".js";
+      })).forEach(function (url) {
+        var link = document.createElement("link");
+        link.rel = "modulepreload";
+        link.href = url;
+        if (map.integrity[url]) link.integrity = map.integrity[url];
+        document.head.append(link);
+      });
     })();
   </script>
   <script type="module" src="js/intro.js"></script>

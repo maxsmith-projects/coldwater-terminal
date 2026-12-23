@@ -719,7 +719,16 @@ body:has(.detail[open]) { overflow: hidden; } /* the page behind doesn't scroll 
 .intro-on::before { content: ""; background: var(--bg); }
 /* The invisible 1% tint is needed: without it Chrome skips the exit's background blur. */
 .intro { overflow: hidden; touch-action: none; background: rgb(11 14 20 / 0.01); }
-.intro canvas { display: block; width: 100%; height: 100%; }
+.intro canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.intro-skip {
+  position: absolute; z-index: 1;
+  right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom));
+  min-height: 44px; padding: 0 16px; border: 0; background: none; cursor: pointer;
+  color: var(--text); font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0.02em;
+  opacity: 0; animation: intro-skip 700ms var(--ease) 1s forwards;
+}
+@keyframes intro-skip { to { opacity: 0.62; } }
+.intro-skip:hover, .intro-skip:focus-visible { animation: none; opacity: 1; }
 .intro.is-skipped { opacity: 0; transition: opacity 240ms var(--ease); }
 
 /* ---------- Responsive ---------- */

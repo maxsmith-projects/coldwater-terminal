@@ -1,10 +1,13 @@
-// The opening intro: about 6.5 seconds of Canvas 2D, played each time the site is
-// opened. Fine streams of water settle into the S&P 500 line, the line becomes
+// The opening intro, played each time the site is opened. On devices that can handle
+// it, that's the 12-second 3D film in js/intro3d/. Everywhere else it's the version in
+// this file: about 6.5 seconds of Canvas 2D. Fine streams of water settle into the S&P 500 line, the line becomes
 // candles, and the candles dissolve into the site's name, which then cross-fades
 // into the dashboard. The dashboard loads underneath the whole time.
 //
 // - index.html decides whether it plays (not on a refresh or back/forward), and
-//   sets "intro-on" on <html>.
+//   sets "intro-on" on <html>. It also marks devices worth trying in 3D.
+// - start() below picks 3D or 2D before the first frame; it never switches midway.
+//   Both share play(): the clock, skipping, the name, the facts row and the cross-fade.
 // - Every position is worked out from the clock `t` (in seconds), never from the
 //   frame before, so it looks the same at 60Hz and 120Hz.
 // - Any click, tap or key skips it. Any error removes it.
@@ -14,23 +17,24 @@ import { displaySymbol, formatPct, directionOf } from "./format.js";
 
 // When each beat starts, in seconds. The name is sharp from READY until EXIT.
 const LINE = 1.1, CANDLES = 2.1, DEPTH = 2.5, TITLE = 3.5, READY = 4.3, EXIT = 5.85, END = 6.6;
+const TIMES_2D = { TITLE, READY, EXIT, END }; // the 3D intro has its own
 const CANDLE_WAVE = 0.95; // how long the change from line to candles takes to cross the chart
 
 const BG = "#0B0E14", TEXT = "#E6E9EF", MUTED = "#8A93A6", GRID = "#1F2633"; // the site's colors
-const UP = [34, 197, 94], DOWN = [239, 68, 68];
+export const UP = [34, 197, 94], DOWN = [239, 68, 68];
 const ICE = [132, 200, 222], DEEP = [84, 122, 178], FROST = [232, 242, 247];  // intro only: muted, icy
 const SYSTEM_FONT = `system-ui, -apple-system, "Segoe UI", sans-serif`;
 
-const rgba = ([r, g, b], a = 1) => `rgba(${r},${g},${b},${a})`;
+export const rgba = ([r, g, b], a = 1) => `rgba(${r},${g},${b},${a})`;
 const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
-const lerp = (a, b, k) => a + (b - a) * k;
-const ramp = (t, from, to) => Math.min(1, Math.max(0, (t - from) / (to - from))); // 0 → 1 between two times
+export const lerp = (a, b, k) => a + (b - a) * k;
+export const ramp = (t, from, to) => Math.min(1, Math.max(0, (t - from) / (to - from))); // 0 → 1 between two times
 
 // Easing: nothing moves at a constant speed.
-const smooth = (k) => k * k * (3 - 2 * k);                  // gentle start and end
-const easeOut = (k) => 1 - (1 - k) ** 3;                    // cubic: fast, then settles
-const expoOut = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k));   // faster, with a longer settle
-const glide = (k) => easeOut(smooth(k));                    // gentle start, long soft landing
+export const smooth = (k) => k * k * (3 - 2 * k);                  // gentle start and end
+export const easeOut = (k) => 1 - (1 - k) ** 3;                    // cubic: fast, then settles
+export const expoOut = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k));   // faster, with a longer settle
+export const glide = (k) => easeOut(smooth(k));                    // gentle start, long soft landing
 // The reverse of glide: at what point in time (0 to 1) has it covered this much?
 function whenGlide(amount) {
   let low = 0, high = 1;
@@ -43,18 +47,25 @@ function whenGlide(amount) {
 
 // Repeatable random numbers, so the intro looks the same every time.
 let seed = 7;
-function random() {
+export function random() {
   seed = (seed + 0x6d2b79f5) | 0;
   let n = Math.imul(seed ^ (seed >>> 15), 1 | seed);
   n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n;
   return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
 }
-const between = (a, b) => a + random() * (b - a);
+export const between = (a, b) => a + random() * (b - a);
 
 const root = document.documentElement;
-if (root.classList.contains("intro-on")) {
+if (root.classList.contains("intro-on")) start();
+
+async function start() {
   try {
-    play();
+    if (!root.dataset.intro3d) return play(null);
+    loadMarket().catch(() => {}); // don't let the 3D wait delay the data
+    const stage = await load3D();
+    // Skipped, or the safety net in index.html already showed the dashboard.
+    if (!root.classList.contains("intro-on")) return stage?.dispose();
+    play(stage);
   } catch (err) {
     console.error("Intro skipped:", err);
     document.querySelector(".intro")?.remove();
@@ -62,7 +73,28 @@ if (root.classList.contains("intro-on")) {
   }
 }
 
-function play() {
+// Gives the 3D version 0.8 seconds to download. Returns null (so 2D plays) if it is
+// late, fails, or the speed test inside createStage() says this device is too slow.
+async function load3D() {
+  const forced = root.dataset.intro3d === "forced";
+  const limit = forced ? 2500 : Math.min(800, 2500 - performance.now());
+  const waiting = new AbortController();
+  const skip = () => root.classList.remove("intro-on");
+  for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, skip, { signal: waiting.signal });
+  try {
+    const late = new Promise((resolve) => setTimeout(resolve, limit));
+    const module = await Promise.race([import("./intro3d/stage.js"), late]);
+    return (await module?.createStage({ W: root.clientWidth, H: window.innerHeight, forced })) ?? null;
+  } catch (err) {
+    console.warn("3D intro unavailable, playing the 2D one:", err);
+    return null;
+  } finally {
+    waiting.abort();
+  }
+}
+
+function play(stage) {
+  const { TITLE, READY, EXIT, END, FOCUS = TITLE + 0.3 } = stage?.times ?? TIMES_2D; // FOCUS: when the name starts to appear
   loadMarket().catch(() => {}); // start the download now; main.js shows any error
   let config = null;
   fetch("config/sections.json").then((r) => r.json()).then((c) => { config = readConfig(c); }).catch(() => {});
@@ -75,8 +107,19 @@ function play() {
 
   const overlay = document.createElement("div");
   overlay.className = "intro";
-  overlay.setAttribute("aria-hidden", "true");
   const canvas = overlay.appendChild(document.createElement("canvas"));
+  if (stage) {
+    overlay.prepend(stage.canvas); // the 3D picture; the canvas above it holds the name and facts
+    for (const c of overlay.children) c.setAttribute("aria-hidden", "true");
+    const button = overlay.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.className = "intro-skip";
+    button.textContent = "Skip ›";
+    button.setAttribute("aria-label", "Skip intro");
+    button.addEventListener("click", () => skip());
+  } else {
+    overlay.setAttribute("aria-hidden", "true");
+  }
   document.body.append(overlay);
 
   // ---------- Size and layout ----------
@@ -114,14 +157,19 @@ function play() {
   let glowLevel = 1, quality = 2; // 2 = everything, 1 = no glow or live blur, 0 = also half the particles
   const frameTimes = [];
   const events = new AbortController();
+  // For testing: ?intro=3d&at=4.2 holds the 3D intro still at 4.2 seconds.
+  const freeze = stage ? new URLSearchParams(location.search).get("at") : null;
+  let still = 0;
 
   function frame(now) {
     frameId = requestAnimationFrame(frame);
     if (last === null) { last = now; startedAt = now; }
     const ms = now - last;
     last = now;
-    t += Math.min(ms, 50) / 1000; // after a hiccup, carry on smoothly instead of jumping
-    if (t >= END || now - startedAt > 10500) return remove();
+    t += (Math.min(ms, 50) / 1000) * (freeze === null ? stage?.pace(t) ?? 1 : 0); // after a hiccup, carry on smoothly instead of jumping
+    if (freeze !== null) t = Number(freeze);
+    else if (t >= END || now - startedAt > (END + 4) * 1000) return remove();
+    if (stage?.failed) skip();
     try {
       watchSpeed(ms);
       draw();
@@ -141,11 +189,13 @@ function play() {
       frameTimes.length = 0;
     }
     if (quality < 2) glowLevel = Math.max(0, glowLevel - ms / 200);
+    if (freeze === null) stage?.setQuality(quality);
   }
 
   function remove() {
     cancelAnimationFrame(frameId);
     events.abort();
+    stage?.dispose();
     overlay.remove();
     root.classList.remove("intro-on");
   }
@@ -166,6 +216,7 @@ function play() {
 
   // ---------- Drawing ----------
   function draw() {
+    if (stage) return draw3D();
     // Use the real S&P 500 as soon as it's here. When the line has to start, stop waiting.
     if (!chart) {
       const sp = getMarket()?.tickers["^GSPC"];
@@ -203,6 +254,23 @@ function play() {
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, W, H);
     if (t >= EXIT) crossFade();
+  }
+
+  // The 3D version: the stage draws the picture, and the name and facts go on top.
+  function draw3D() {
+    const busy = stage.setData(getMarket(), freeze === null ? t : 0);
+    if (!font && t >= TITLE - 0.3) font = SYSTEM_FONT;
+    if (font && !title && !busy) {
+      title = makeTitle(W, H, dpr, small, font, stage.titleMiddle);
+      stage.setTitle(title, dpr);
+    }
+    stage.render(t);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
+    if (t >= TITLE && title) { drawTitle(); drawReadouts(); }
+    if (t >= EXIT) crossFade();
+    if (freeze !== null && stage.ready && getMarket() && config && title && ++still === 5) root.dataset.frozen = "1";
   }
 
   // 1. Water: hairlines that follow their current's curve and taper at both ends.
@@ -437,7 +505,7 @@ function play() {
 
   // ...while the name comes into focus: from a soft blur to sharp, settling slightly in size.
   function drawTitle() {
-    const arrive = ramp(t, TITLE + 0.3, READY), leave = smooth(ramp(t, EXIT, EXIT + 0.32));
+    const arrive = ramp(t, FOCUS, READY), leave = smooth(ramp(t, EXIT, EXIT + 0.32));
     if (arrive === 0) return;
     const focus = easeOut(arrive);
     const blur = arrive < 1 ? (title.levels.length - 1) * (1 - focus) : 4 * leave;
@@ -492,14 +560,15 @@ function play() {
       readouts = items;
     }
     ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 0.75 * smooth(ramp(t, from, from + 0.6)) * (1 - smooth(ramp(t, EXIT, EXIT + 0.3)));
+    const color = stage ? "#B9C6D3" : MUTED; // a little brighter over the 3D picture
+    ctx.globalAlpha = (stage ? 1 : 0.75) * smooth(ramp(t, from, from + 0.6)) * (1 - smooth(ramp(t, EXIT, EXIT + 0.3)));
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
     const rise = 6 * (1 - expoOut(ramp(t, from, from + 0.9)));
     for (const item of readouts) {
-      ctx.fillStyle = MUTED;
+      ctx.fillStyle = color;
       ctx.fillText(item.label, item.x, item.y + rise);
-      ctx.fillStyle = item.color ?? MUTED;
+      ctx.fillStyle = item.color ?? color;
       ctx.fillText(item.value(count), item.x + item.labelWidth, item.y + rise);
     }
   }
@@ -509,8 +578,12 @@ function play() {
   // The live blur is only for wide screens that are keeping up; it's too slow for phones.
   function crossFade() {
     const k = smooth(ramp(t, EXIT + 0.2, END));
-    canvas.style.opacity = 1 - k;
-    canvas.style.transform = `scale(${1 + 0.04 * smooth(ramp(t, EXIT, END))})`;
+    const button = overlay.querySelector(".intro-skip");
+    if (button) { button.style.animation = "none"; button.style.opacity = 0.62 * (1 - smooth(ramp(t, EXIT, EXIT + 0.4))); }
+    for (const layer of overlay.querySelectorAll("canvas")) {
+      layer.style.opacity = 1 - k;
+      layer.style.transform = `scale(${1 + 0.04 * smooth(ramp(t, EXIT, END))})`;
+    }
     if (!small && !medium) {
       const blur = quality === 2 ? `blur(${(10 * (1 - k)).toFixed(2)}px)` : "none";
       overlay.style.webkitBackdropFilter = blur;
@@ -602,7 +675,7 @@ function makeLabels(count, W, H) {
 
 // Turns the S&P 500's daily closes into the line, the weekly candles and the
 // depth steps. Without data it uses a fixed sample shape.
-function makeChart(ticker, weeks, box) {
+export function makeChart(ticker, weeks, box) {
   const all = ticker
     ? ticker.history.map(([, close]) => close)
     : Array.from({ length: 251 }, (_, i) => 100 + i * 0.03 + 6 * Math.sin(i * 0.045) + 2.4 * Math.sin(i * 0.21 + 1) + 1.1 * Math.sin(i * 0.73));
@@ -656,7 +729,7 @@ function makeChart(ticker, weeks, box) {
 // two on phones. It's drawn once, sharp, plus five ready-made versions that are each
 // blurrier than the last. Blending those looks like a lens focusing, and costs far
 // less than blurring live on every frame.
-function makeTitle(W, H, dpr, small, font) {
+export function makeTitle(W, H, dpr, small, font, middle = 0.47) { // middle: how far down the page
   const texts = small ? ["COLDWATER", "TERMINAL"] : ["COLDWATER TERMINAL"];
   const SPACING = 0.2; // between letters, as a share of the font size
   const probe = document.createElement("canvas").getContext("2d");
@@ -673,7 +746,7 @@ function makeTitle(W, H, dpr, small, font) {
   const size = Math.min(W - (small ? 64 : 144), 960) / Math.max(...lines.map((l) => l.width));
   const lineHeight = size * 1.45, capHeight = size * 0.73;
   const block = capHeight + (lines.length - 1) * lineHeight;
-  const firstY = H * 0.47 - block / 2 + capHeight;
+  const firstY = H * middle - block / 2 + capHeight;
 
   const pad = small ? 40 : 72; // room for the blur to spread
   const x = Math.round((small ? 32 - pad : (W - Math.max(...lines.map((l) => l.width)) * size) / 2 - pad) * dpr);
@@ -719,7 +792,8 @@ function makeTitle(W, H, dpr, small, font) {
   const inside = [];
   for (let i = 0; i < w1 * h1; i++) if (data[i * 4 + 3] > 128) inside.push([(i % w1) + x / dpr, Math.floor(i / w1) + y / dpr]);
 
-  return { levels, x, y, width, height, inside, below: firstY + (lines.length - 1) * lineHeight + (small ? 44 : 56) };
+  const baseline = firstY + (lines.length - 1) * lineHeight;
+  return { levels, x, y, width, height, inside, plain: { pixels: data, w: w1, h: h1 }, baseline, left: x / dpr + pad, right: W - x / dpr - pad, below: baseline + (small ? 44 : 56) };
 }
 
 // The fine pieces that carry the chart into the name. Starts and landings both run
