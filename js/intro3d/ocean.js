@@ -6,7 +6,8 @@
 
 import { THREE, COMMON, UP, DOWN, labelOf, signOf, screenPass, curve } from "./shared.js";
 import { ramp, smooth, makeChart } from "../intro.js";
-import { formatChange } from "../format.js";
+import { formatChange, isRate } from "../format.js";
+import { recentValues } from "../components.js";
 import { createWhale } from "./whale.js";
 
 const FLOOR = -52, REACH = 62; // how far the candles and slopes stretch to each side
@@ -38,6 +39,13 @@ const WATER = (small) => /* glsl */ `
     return min(sum, 2.0);
   }
 `;
+
+// A ticker's last 30 days (the same ones as on the site's cards), and its change over exactly
+// those days, written the way the site writes changes. The number and the line come from the same prices, so they always agree.
+function thirtyDays(t) {
+  const closes = recentValues(t.history), change = closes.at(-1) - closes[0];
+  return { closes, pct: (change / closes[0]) * 100, ...formatChange({ ...t, change, changePct: (change / closes[0]) * 100 }) };
+}
 
 // The whale's path, coming out of the haze on the left and gliding past.
 const swimX = curve([[5.8, -46], [6.6, -25], [7.4, -5], [8.2, 7], [9.2, 21], [12, 52]]);
@@ -322,10 +330,12 @@ export function createOcean(H, dpr, small) {
     if (!market) return;
     const symbols = [...new Set(market.sections.flatMap((s) => s.tickers))];
     whale.build(market, symbols, signOf);
-    // One ticker from every section, then the day's biggest movers, each with its last 30 days.
-    const firsts = market.sections.map((s) => s.tickers[0]), movers = symbols.filter((s) => market.tickers[s]?.type !== "yield")
-      .sort((a, b) => Math.abs(market.tickers[b]?.changePct ?? 0) - Math.abs(market.tickers[a]?.changePct ?? 0));
-    const chosen = [...new Set([...firsts, ...movers])].filter((s) => market.tickers[s]?.history?.length > 30).slice(0, CARDS);
+    // One ticker from every section, then the biggest movers, all over their last 30 days.
+    const usable = (s) => market.tickers[s]?.history?.length > 30 && (market.tickers[s].frequency ?? "daily") === "daily";
+    const size = (s) => Math.abs(thirtyDays(market.tickers[s]).pct);
+    const firsts = market.sections.map((s) => s.tickers.find(usable)).filter(Boolean);
+    const movers = symbols.filter((s) => usable(s) && !isRate(market.tickers[s].type)).map((s) => [s, size(s)]).sort((a, b) => b[1] - a[1]).map(([s]) => s);
+    const chosen = [...new Set([...firsts, ...movers])].slice(0, CARDS);
     const draw = () => drawCards(market, chosen);
     (document.fonts?.load("600 26px Inter") ?? Promise.resolve()).then(draw, draw);
   }
@@ -335,14 +345,13 @@ export function createOcean(H, dpr, small) {
     g.clearRect(0, 0, sheet.width, sheet.height);
     g.textBaseline = "alphabetic";
     chosen.forEach((symbol, i) => {
-      const t = market.tickers[symbol], { text, dir } = formatChange(t), x = (i % 4) * 512 + 30, y = Math.floor(i / 4) * 204.8 + 12;
+      const { closes, text, dir } = thirtyDays(market.tickers[symbol]), x = (i % 4) * 512 + 30, y = Math.floor(i / 4) * 204.8 + 12;
       g.textAlign = "left"; g.font = "600 46px Inter, system-ui, sans-serif"; g.fillStyle = "#E8F2F7"; g.fillText(labelOf(symbol), x, y + 48);
       g.textAlign = "right"; g.font = "500 38px Inter, system-ui, sans-serif"; g.fillStyle = colors[dir]; g.fillText(text, x + 452, y + 47);
-      // The line is colored by its own 30-day direction, as on the site's cards.
-      const closes = t.history.slice(-30).map(([, v]) => v), min = Math.min(...closes), max = Math.max(...closes), end = closes.at(-1) - closes[0];
+      const min = Math.min(...closes), max = Math.max(...closes);
       g.beginPath();
       closes.forEach((v, k) => g[k ? "lineTo" : "moveTo"](x + (k / (closes.length - 1)) * 452, y + 166 - (max > min ? (v - min) / (max - min) : 0.5) * 88));
-      g.strokeStyle = colors[end >= 0 ? "up" : "down"]; g.lineWidth = 5; g.lineJoin = g.lineCap = "round"; g.stroke();
+      g.strokeStyle = colors[dir]; g.lineWidth = 5; g.lineJoin = g.lineCap = "round"; g.stroke();
     });
     cards.geometry.instanceCount = chosen.length;
     sheetTexture.needsUpdate = true;
