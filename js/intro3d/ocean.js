@@ -4,7 +4,7 @@
 // weekly candles, growing like coral. The seafloor's two slopes are the depth chart: the
 // sizes of the S&P's up days on the left and down days on the right.
 
-import { THREE, COMMON, UP, DOWN, TIMES, labelOf, signOf, screenPass, curve } from "./shared.js";
+import { THREE, COMMON, UP, DOWN, TIMES, labelOf, signOf, screenPass, fluid } from "./shared.js";
 import { ramp, smooth, makeChart } from "../intro.js";
 import { formatChange, isRate } from "../format.js";
 import { recentValues } from "../components.js";
@@ -49,9 +49,9 @@ function thirtyDays(t) {
 }
 
 // The whale's path, coming out of the haze on the left and gliding past.
-const swimX = curve([[5.8, -46], [6.6, -25], [7.4, -5], [8.2, 4], [9.2, 9], [12, 12]]);
-const swimY = curve([[5.8, -23], [6.6, -19.5], [7.4, -17.5], [8.2, -25], [9.2, -38], [12, -44]]);
-const swimZ = curve([[5.8, -66], [6.6, -50], [7.4, -39], [8.2, -41], [9.2, -46], [12, -48]]);
+const swimX = fluid([[5.8, -46], [6.6, -25], [7.4, -5], [8.2, 4], [9.2, 9], [12, 12]]);
+const swimY = fluid([[5.8, -23], [6.6, -19.5], [7.4, -17.5], [8.2, -25], [9.2, -38], [12, -44]]);
+const swimZ = fluid([[5.8, -66], [6.6, -50], [7.4, -39], [8.2, -41], [9.2, -46], [12, -48]]);
 
 export function createOcean(W, H, dpr, small) {
   const scene = new THREE.Scene(), trash = [];
@@ -188,7 +188,9 @@ export function createOcean(W, H, dpr, small) {
   const tufts = Array.from({ length: small ? 34 : 90 }, (_, i) => {
     const x = between(-1, 1) * (small ? 34 : 60);
     return [x, between(-74, i % 4 ? -52 : -34), between(1.1, 2.9), between(0, 6.28)];
-  }).filter(([x, z]) => z < -60 || Math.abs(x) > 19); // the middle stays clear for the name
+  }).filter(([x, z]) => z < -60 || Math.abs(x) > 19);
+  // Phones see a lot of sand below the name, so a few small corals grow in the foreground there.
+  if (small) tufts.push([-2.6, -26, 0.62, 1], [-1.9, -26.8, 0.4, 3], [-3.1, -28.4, 0.8, 4], [2.4, -25.6, 0.55, 5], [3, -27, 0.8, 2], [1.9, -27.4, 0.34, 0.5], [3.9, -30, 0.9, 2.6], [-1.45, -23.4, 0.34, 2], [-1.1, -23.9, 0.2, 5.1], [1.5, -23.8, 0.3, 3.7]); // the middle stays clear for the name
   const reef = add(instanced(coral, tufts.length, [["at", tufts.flatMap(([x, z, s, a]) => [x, 0, z, s]), 4], ["turn", tufts.map((p) => p[3]), 1]]), /* glsl */ `
     attribute vec4 at; attribute float turn; uniform float time; varying vec3 vWorld, vNormal; varying float vUp;
     void main() {
@@ -227,18 +229,18 @@ export function createOcean(W, H, dpr, small) {
     ? [[-6, -14, -58, 1.7], [9, -19, -62, 2], [-10, -27, -44, 2], [-3, -32, -62, 1.6], [10, -45, -34, 1]]
     : [[-28, -8, -34, 1.5], [21, -26, -30, 1.9], [-27, -31, -44, 2.3], [37, -18, -58, 2.4], [-9, -37, -30, 1.1], [9, -16, -60, 1.7], [-38, -20, -60, 2.6], [20, -42, -36, 1.3], [-15, -24, -62, 1.8], [38, -33, -52, 2]];
   add(instanced(orb, orbs.length, [["at", orbs.flat(), 4]]), /* glsl */ `
-    attribute vec4 at; uniform float time; varying vec3 vWorld, vNormal; varying float vHang;
+    attribute vec4 at; uniform float time; varying vec3 vWorld, vNormal; varying float vHang, vShow;
     void main() {
       float beat = sin(time * 2.1 + at.x), hang = max(0.0, -position.y - 0.1);
       vec3 p = position; p.xz *= position.y > -0.2 ? 1.0 + 0.1 * beat * (1.0 - position.y) : 1.0 - 0.12 * hang;
       p.x += sin(time * 1.4 + hang * 2.2 + at.z) * hang * 0.16; p.z += cos(time * 1.2 + hang * 1.9 + at.x) * hang * 0.14;
       vWorld = p * at.w + at.xyz + vec3(sin(time * 0.3 + at.z) * 1.5, (time - 7.0) * 0.8 + 0.25 * beat, 0.0);
-      vNormal = normal; vHang = length(normal) < 0.1 ? 0.2 + hang : 0.0;
+      vNormal = normal; vHang = length(normal) < 0.1 ? 0.2 + hang : 0.0; vShow = smoothstep(0.0, 1.1, time - 5.95 - 0.5 * hash1(at.x));
       gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
     }`, /* glsl */ `
-    varying vec3 vWorld, vNormal; varying float vHang;
+    varying vec3 vWorld, vNormal; varying float vHang, vShow;
     void main() {
-      float fade = exp(-distance(eye, vWorld) / 48.0), g;
+      float fade = exp(-distance(eye, vWorld) / 48.0) * smoothstep(2.5, 6.0, distance(eye, vWorld)) * vShow, g;
       if (vHang > 0.0) g = 0.3 * exp(-vHang * 0.9);
       else {
         vec3 n = normalize(vNormal); float a = atan(n.z, n.x);
@@ -262,8 +264,9 @@ export function createOcean(W, H, dpr, small) {
   const quad = new THREE.PlaneGeometry(1, 1);
   trash.push(quad);
   const cards = add(instanced(quad, 0, [["at", spots.flatMap((p, i) => [...p, i]), 4]]), /* glsl */ `
-    attribute vec4 at; uniform float time; varying vec2 vUv; varying vec3 vWorld;
+    attribute vec4 at; uniform float time; varying vec2 vUv; varying vec3 vWorld; varying float vShow;
     void main() {
+      vShow = smoothstep(0.0, 0.7, time - 6.0 - 0.07 * mod(at.w * 5.0, 16.0)); // they surface one after another
       vec3 p = at.xyz + vec3(sin(time * 0.35 + at.w) * 1.2 + (time - 7.4) * (mod(at.w, 2.0) - 0.5) * 1.6, sin(time * 0.6 + at.w * 2.0) * 0.5 + (time - 7.4) * 0.7, 0.0);
       vec4 v = viewMatrix * vec4(p, 1.0);
       float tilt = 0.07 * sin(time * 0.5 + at.w * 1.7); mat2 turn = mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt));
@@ -271,10 +274,10 @@ export function createOcean(W, H, dpr, small) {
       vUv = (vec2(mod(at.w, 4.0), 4.0 - floor(at.w / 4.0)) + uv) * vec2(0.25, 0.2);
       gl_Position = projectionMatrix * v;
     }`, /* glsl */ `
-    uniform sampler2D sheet; varying vec2 vUv; varying vec3 vWorld;
+    uniform sampler2D sheet; varying vec2 vUv; varying vec3 vWorld; varying float vShow;
     void main() {
       vec4 c = texture2D(sheet, vUv); float d = distance(eye, vWorld);
-      gl_FragColor = vec4(pow(c.rgb / max(c.a, 0.01), vec3(2.2)), c.a * exp(-pow(d / 70.0, 2.0)) * smoothstep(7.0, 15.0, d) * (1.0 - smoothstep(8.0, 8.6, time)));
+      gl_FragColor = vec4(pow(c.rgb / max(c.a, 0.01), vec3(2.2)), c.a * exp(-pow(d / 70.0, 2.0)) * smoothstep(7.0, 15.0, d) * vShow * (1.0 - smoothstep(7.9, 8.6, time)));
     }`, { sheet: { value: sheetTexture } }, { transparent: true, depthWrite: false }, 6); // in front of the jellyfish, so they never cover a number
 
   // ---------- Bubbles from the plunge, and specks drifting in the water ----------
@@ -398,10 +401,10 @@ export function createOcean(W, H, dpr, small) {
       time.value = t;
       eye.value.copy(camera.position);
       deep.value = smooth(ramp(camera.position.y, -14, -42));
-      plunge.value = t - 5.86;
+      plunge.value = t - 5.92;
       scale.value = H * dpr * camera.projectionMatrix.elements[5] * 0.5;
       unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-      candles.material.uniforms.grown.value = smooth(ramp(t, 6.1, 7.7));
+      candles.material.uniforms.grown.value = smooth(ramp(t, 6.05, 7.9));
       const far = small ? 1.45 : 1; // phones see a narrower slice, so the whale passes further away
       here.set(swimX(t) * (small ? 0.8 : 1), swimY(t), swimZ(t) * far);
       next.set(swimX(t + 0.05) * (small ? 0.8 : 1), swimY(t + 0.05), swimZ(t + 0.05) * far);

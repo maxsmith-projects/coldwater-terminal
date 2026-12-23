@@ -19,7 +19,7 @@ const glsl = (hex) => `vec3(${linear(hex).map((v) => v.toFixed(5)).join(", ")})`
 export const UP = linear("#22C55E"), DOWN = linear("#EF4444"); // the site's exact colors, only ever for data
 
 // The ending, in seconds. The name starts to sharpen at FOCUS and is fully sharp from READY until EXIT.
-export const TIMES = { TITLE: 8.1, FOCUS: 8.85, READY: 9.3, EXIT: 11.35, END: 12.1 };
+export const TIMES = { TITLE: 8.1, FOCUS: 8.85, READY: 9.3, EXIT: 11.35, END: 12.4 };
 
 // Friendlier names for a few symbols people wouldn't recognize.
 const NAMES = { "^GSPC": "S&P 500", "^DJI": "Dow", "^IXIC": "Nasdaq", "^RUT": "Russell", "^IRX": "3M", DGS2: "2Y", "^FVX": "5Y", "^TNX": "10Y", "^TYX": "30Y", T10Y2Y: "2s10s", HOUST: "Starts", PERMIT: "Permits" };
@@ -54,6 +54,15 @@ export function curve(keys) {
     const [t0, v0] = keys[i - 1], [t1, v1] = keys[i], d = t1 - t0, u = (t - t0) / d, u2 = u * u, u3 = u2 * u;
     return v0 * (2 * u3 - 3 * u2 + 1) + slope[i - 1] * d * (u3 - 2 * u2 + u) + v1 * (3 * u2 - 2 * u3) + slope[i] * d * (u3 - u2);
   };
+}
+
+// The same curve for the camera, averaged over a short moment (`soft` seconds each way). That rounds
+// off every key, so not only the speed but also the push and the braking change gradually.
+const WEIGHTS = Array.from({ length: 11 }, (_, i) => [(i - 5) / 5, Math.exp(-(((i - 5) / 2.6) ** 2))]);
+const TOTAL = WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
+export function fluid(keys, soft = 0.3) {
+  const at = curve(keys);
+  return (t) => WEIGHTS.reduce((sum, [off, weight]) => sum + at(t + off * soft) * weight, 0) / TOTAL;
 }
 
 // One triangle that covers the whole screen, for effects that only need a fragment shader.

@@ -2,7 +2,7 @@
 // and the final image pass. js/intro.js runs the clock and calls render(t). Every
 // picture is worked out from `t` alone, so any moment can be frozen with ?intro=3d&at=4.2.
 
-import { THREE, TIMES, curve, screenPass } from "./shared.js";
+import { THREE, TIMES, curve, fluid, screenPass } from "./shared.js";
 import { lerp, ramp, smooth, expoOut } from "../intro.js";
 import { createStorm, lightning } from "./storm.js";
 import { createCity } from "./city.js";
@@ -11,27 +11,28 @@ import { createOcean } from "./ocean.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
 const CITY = 1.55; // when the first of the city can be seen through the clouds
-const DIVE = 5.86, UNDER = 6.04; // the lens starts to go under, and is fully under
+const DIVE = 5.88, UNDER = 6.2; // the lens starts to go under, and is fully under
 
 // ---------- The camera: one unbroken move ----------
 // The droplet falls to the point (0, 0, 0), on Wall Street at Broad Street. The camera's
 // height and distance follow curves of their logarithm, so the dive feels like one
 // steady speed even though it covers 1,700 units and ends a step from the ground.
-const log = (keys) => { const c = curve(keys.map(([t, v]) => [t, Math.log(v)])); return (t) => Math.exp(c(t)); };
+const log = (keys) => { const c = fluid(keys.map(([t, v]) => [t, Math.log(v)])); return (t) => Math.exp(c(t)); };
 const path = {
-  height: log([[0, 1640], [0.8, 1600], [1.4, 1400], [2, 1040], [2.6, 640], [3.2, 310], [3.7, 124], [4.3, 34], [4.7, 11], [5, 3.1], [5.35, 1.7], [5.65, 1.05], [5.92, 0.09], [6, 0.05]]),
-  east: log([[0, 420], [0.8, 400], [1.4, 330], [2, 230], [2.6, 215], [3.2, 240], [3.7, 222], [4.3, 128], [4.7, 58], [5, 12.5], [5.35, 7.4], [5.65, 5.2], [5.92, 3.1], [6, 2.7]]),
-  south: curve([[0, 130], [1.4, 110], [2.2, 60], [3.2, 0], [5, 0]]),
-  pitch: curve([[0, -5], [0.7, -9], [1.4, -38], [2, -72], [2.6, -70], [3.2, -52], [3.7, -29], [4.3, -11], [4.7, -5], [5, -9], [5.35, -7], [5.65, -4], [6, -6]]),
-  yaw: curve([[0, 34], [1.2, 26], [2.4, 8], [3.2, 0], [5, 0]]),
+  height: log([[-0.4, 1650], [0.4, 1625], [1, 1540], [1.5, 1350], [2, 1040], [2.6, 640], [3.2, 310], [3.75, 124], [4.25, 42], [4.65, 14.5], [5, 5], [5.35, 2.25], [5.7, 1.15], [5.95, 0.36], [6.2, 0.12], [6.6, 0.06]]),
+  east: log([[-0.4, 422], [0.4, 416], [1, 380], [1.5, 316], [2, 254], [2.6, 226], [3.2, 222], [3.75, 188], [4.25, 116], [4.65, 54], [5, 21], [5.35, 9.6], [5.7, 5.8], [5.95, 4.1], [6.2, 3.1], [6.6, 2.4]]),
+  south: fluid([[-0.4, 130], [0.6, 125], [1.4, 104], [2.2, 60], [2.9, 20], [3.5, 2], [4.2, 0], [6, 0]]),
+  pitch: fluid([[-0.4, -4.5], [0.4, -6], [0.95, -18], [1.5, -44], [2.05, -65], [2.55, -69], [3.1, -56], [3.65, -34], [4.2, -16.5], [4.7, -8.5], [5.2, -6.5], [5.7, -5], [6.2, -4], [6.6, -4]]),
+  yaw: fluid([[-0.4, 34.5], [0.4, 33], [1.2, 26], [2.4, 9], [3.3, 0.8], [4.2, 0], [6, 0]]),
 };
 
-// Underwater the camera has its own path, sinking all the way to the seafloor.
+// Underwater the camera has its own path, sinking all the way to the seafloor. It is already
+// moving when the lens goes under, and it never quite stops: it still drifts during the last fade.
 const sink = {
-  x: curve([[5.8, -2], [7.4, 1.5], [9.2, 0], [12, 0]]),
-  y: curve([[5.8, -0.6], [6.2, -5], [6.8, -13], [7.5, -20], [8.2, -29], [8.8, -41], [9.35, -47.4], [10, -48.7], [12, -49]]),
-  z: curve([[5.8, 10], [7.4, 1], [9.2, -13], [10, -15.5], [12, -16.5]]),
-  pitch: curve([[5.8, 2], [6.3, -7], [7.1, 2], [7.7, 1], [8.4, -4], [9.3, 0.5], [12, 1.5]]),
+  x: fluid([[5.4, -2.2], [6.4, -0.6], [7.4, 1.1], [8.4, 0.7], [9.4, 0], [13, 0]]),
+  y: fluid([[5.4, 1.6], [5.9, -1.4], [6.4, -7], [6.9, -13.4], [7.5, -21], [8.1, -29], [8.6, -36.4], [9.05, -42.4], [9.5, -46.4], [10, -48.3], [10.7, -49], [13, -49.1]]),
+  z: fluid([[5.4, 11.5], [6.4, 7.4], [7.4, 1], [8.4, -6.6], [9.2, -12.2], [10, -15.2], [11.2, -16.6], [13, -18]]),
+  pitch: fluid([[5.4, -1], [6, -3.4], [6.7, -2], [7.4, 0], [8.2, -2.2], [9, -1], [9.9, 1.1], [11, 1.5], [13, 1.5]], 0.4),
 };
 
 // ---------- The droplet ----------
@@ -143,9 +144,9 @@ export async function createStage({ W, H, forced }) {
       vec2 at = vUv; float meniscus = 0.0;
       if (line > 0.0) {
         // Underwater the picture sways a little. While the lens goes under, a wavy waterline climbs it.
-        float level = line >= 1.0 ? 2.0 : line + 0.014 * sin(vUv.x * 9.0 + t * 14.0) + 0.008 * sin(vUv.x * 23.0 - t * 19.0), gap = vUv.y - level;
+        float swell = clamp(line * 12.0, 0.0, 1.0) * clamp((1.0 - line) * 12.0, 0.0, 1.0), level = line >= 1.0 ? 2.0 : line + swell * (0.014 * sin(vUv.x * 9.0 + t * 9.0) + 0.008 * sin(vUv.x * 23.0 - t * 12.0)), gap = vUv.y - level;
         if (gap < 0.0) at += vec2(sin(vUv.y * 21.0 + t * 1.9), cos(vUv.x * 17.0 + t * 1.6)) * 0.0011;
-        meniscus = line < 1.0 ? exp(-abs(gap) * 70.0) : 0.0;
+        meniscus = line < 1.0 ? swell * exp(-abs(gap) * 70.0) : 0.0;
         at.y += (gap < 0.0 ? -1.0 : 1.0) * meniscus * 0.05;
         if (line < 1.0) at.y = gap < 0.0 ? min(at.y, line - 0.004) : max(at.y, line + 0.004);
       }
@@ -164,13 +165,14 @@ export async function createStage({ W, H, forced }) {
       c = mix(c, BG, dim);
       c = min(c, 0.72) + 0.28 * (1.0 - exp(-max(c - 0.72, 0.0) / 0.28));  // roll off the very brightest light
       c = mix(c * 12.92, 1.055 * pow(max(c, 0.0031308), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-      c += (hash2(gl_FragCoord.xy + fract(t) * 531.0) - 0.5) * 0.022;    // faint film grain; also hides banding
+      c += (hash2(gl_FragCoord.xy + fract(t) * 531.0) - 0.5) * 0.022 * (1.0 - smoothstep(0.6, 1.0, dim));    // faint film grain; also hides banding
       gl_FragColor = vec4(c, 1.0);
     }`, u);
   const finalScene = new THREE.Scene().add(final);
 
   const storm = createStorm(renderer, W, H, dpr, small), city = createCity(renderer, W, H, dpr, small, (t) => [path.east(t), path.height(t), path.south(t)]);
   const ocean = createOcean(W, H, dpr, small);
+  let holding = true, heldSince = 0, quick = 0, named = false; // before the clock starts: see pace()
   let preparing = null, given = false, givenOcean = false, cityReady = false, late = 0, lastLook = 0;
 
   const stage = {
@@ -180,6 +182,14 @@ export async function createStage({ W, H, forced }) {
     pace(t) {
       const now = performance.now(), waited = now - lastLook;
       lastLook = now;
+      if (holding) {
+        // Behind the dark cover, get everything ready first, so nothing heavy happens once it plays.
+        // It starts when all is ready and frames come quickly, or after 0.6 seconds at the latest.
+        heldSince ||= now;
+        quick = stage.ready && given && givenOcean && named && waited < 25 ? quick + 1 : 0;
+        if (quick < 2 && now - heldSince < 600) return 0;
+        holding = false;
+      }
       const gate = !cityReady ? CITY : !stage.ready ? DIVE : Infinity; // the next scene that isn't ready yet
       if (t < gate - 0.4) return 1;
       if ((late += Math.min(waited, 50)) > 1000) stage.failed = true;
@@ -196,19 +206,26 @@ export async function createStage({ W, H, forced }) {
     // Where the finished name stands on the page, so the whale's lines can land exactly there.
     titleMiddle: small ? 0.56 : 0.6,
     setTitle(title, titleDpr) {
+      named = true;
       const rest = camera.clone();
       place(rest, TIMES.END, true);
       ocean.setTitle(title, titleDpr, rest);
     },
     setQuality(q) { if (q < 2) u.finish.value = 0; },
     render(t) {
+      if (holding && t === 0) { // still dark: don't draw a storm nobody can see
+        u.dim.value = 1;
+        renderer.setRenderTarget(null);
+        renderer.render(finalScene, camera);
+        return;
+      }
       place(camera, t);
 
       if (storm.visible(t)) storm.update(t, camera);
       const above = t < UNDER, under = t >= DIVE && stage.ready;
       const showCity = above && city.visible(t) && cityReady;
       if (showCity) city.update(t, camera, (path.height(t - 0.02) - path.height(t + 0.02)) / 0.04);
-      const line = under ? (above ? 0.02 + 0.98 * smooth(ramp(t, DIVE, UNDER)) : 1) : 0; // how far up the picture the water is
+      const line = under ? (above ? Math.max(1e-4, smooth(ramp(t, DIVE, UNDER))) : 1) : 0; // how far up the picture the water is
       renderer.setRenderTarget(picture);
       renderer.clear();
       picture.scissorTest = under && above;
@@ -257,7 +274,7 @@ export async function createStage({ W, H, forced }) {
       u.flash.value = lightning(t);
       u.rush.value = u.finish.value * smooth(ramp(t, 3.0, 4.1)) * (1 - smooth(ramp(t, 4.65, 5)));
       if (under) u.drop.value.z = 0;
-      u.dim.value = 0.3 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
+      u.dim.value = 1 - smooth(ramp(t, 0, 0.75)) + 0.3 * smooth(ramp(t, TIMES.TITLE, TIMES.READY));
       renderer.setRenderTarget(null);
       renderer.render(finalScene, camera);
     },
@@ -289,8 +306,10 @@ export async function createStage({ W, H, forced }) {
   // graphics chip has everything ready and its first real frame doesn't stutter.
   async function rehearse() {
     const eye = camera.clone();
+    // While the cover is still up there is no need to spread the work over many frames.
+    const breathe = () => (holding ? null : new Promise(requestAnimationFrame));
     for (const t of [2, 4.6, 5.4]) {
-      await new Promise(requestAnimationFrame);
+      await breathe();
       if (stage.gone) return;
       place(eye, t);
       city.update(t, eye, 0);
@@ -300,13 +319,13 @@ export async function createStage({ W, H, forced }) {
     if (stage.gone) return;
     cityReady = true;
     await renderer.compileAsync(ocean.scene, camera);
-    await new Promise(requestAnimationFrame);
+    await breathe();
     if (stage.gone) return;
     // The ocean has many different things in it, so they are drawn one per frame.
     const things = ocean.scene.children;
     for (const thing of things) thing.visible = false;
     for (const thing of things) {
-      await new Promise(requestAnimationFrame);
+      await breathe();
       if (stage.gone) return;
       place(eye, 7.4, true);
       ocean.update(7.4, eye);

@@ -23,11 +23,7 @@ const FLY = /* glsl */ `
 // The outlines of the letters, as closed loops of [x, y] in page pixels. Walks along the
 // border between ink and no ink, placing each point by how dark the pixels beside it are.
 function outlines(title, dpr) {
-  const w = Math.ceil(title.width / dpr), h = Math.ceil(title.height / dpr), c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  const g = c.getContext("2d", { willReadFrequently: true });
-  g.drawImage(title.levels[0], 0, 0, title.width / dpr, title.height / dpr);
-  const pixels = g.getImageData(0, 0, w, h).data, ink = (x, y) => pixels[(y * w + x) * 4 + 3] / 255;
+  const { pixels, w, h } = title.plain, ink = (x, y) => pixels[(y * w + x) * 4 + 3] / 255;
   const next = new Map(), place = new Map();
   for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
     const v = [ink(x, y), ink(x + 1, y), ink(x + 1, y + 1), ink(x, y + 1)]; // the corners, clockwise
@@ -152,7 +148,7 @@ export function createName(W, H, small, water, whale) {
       const { position: spots, skin: skins, length } = whale.points;
       for (let i = 0; i < count; i++) {
         const k = Math.floor(pick(i, 0.61803398875) * length), p = title.inside[Math.floor(pick(i, 0.75487766625) * title.inside.length)];
-        from.push(...spots.slice(k * 3, k * 3 + 3)); skin.push(...skins.slice(k * 4, k * 4 + 4));
+        from.push(spots[k * 3], spots[k * 3 + 1], spots[k * 3 + 2]); skin.push(skins[k * 4], skins[k * 4 + 1], skins[k * 4 + 2], skins[k * 4 + 3]);
         land.push(...aim([p[0] + pick(i, 0.569840291), p[1] + pick(i, 0.8191725)]), p[0] / W); seed.push(pick(i, 0.35417233));
       }
       for (const [name, values, n] of [["position", from, 3], ["skin", skin, 4], ["to", land, 3], ["seed", seed, 1]]) specks.setAttribute(name, new THREE.Float32BufferAttribute(values, n));

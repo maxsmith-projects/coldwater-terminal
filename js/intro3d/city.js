@@ -281,8 +281,9 @@ export function createCity(renderer, W, H, dpr, small, eyeAt) {
   for (let i = 0; i < (small ? 10 : 22); i++) { // boats, each a short row of lights with a faint wake; half of them in the harbor off the tip
     const a = 0.25 + rnd() * 2.6, far = 540 + rnd() * 520, harbor = i % 2, up = -700 + rnd() * 700;
     const z = harbor ? Math.sin(a) * far : up, x = harbor ? -60 + Math.cos(a) * far : i % 4 ? shore(up)[1] + 80 + rnd() * 250 : shore(up)[0] - 90 - rnd() * 300, way = rnd() < 0.5 ? -1 : 1;
-    for (let k = 0; k < 4; k++) lights.push(x + k * 0.8, 3, z + way * k * 4, 6, 2.2);
-    for (let k = 1; k < 7; k++) lights.push(x - k * 1.4, 1, z - way * k * 9, 4, 0.34 / k);
+    for (let k = 0; k < 4; k++) lights.push(x + k * 0.8, 3, z + way * k * 5, 9, 4);
+    lights.push(x + 1.2, 4, z + way * 8, 34, 0.5); // a soft pool of light around it
+    for (let k = 1; k < 9; k++) lights.push(x - k * 1.4, 1, z - way * k * 9, 6, 0.9 / k);
   }
   for (let y = 334; y < 424; y += 6) lights.push(WTC[0], y, WTC[1], 3.4, 1.1);
   for (let x = -130; x < 420; x += 19) for (const side of [-1, 1]) if (Math.abs(x) > 8) lights.push(x, 5.4, side * 6.8, 0.8, 2.6);
@@ -435,7 +436,7 @@ export function createCity(renderer, W, H, dpr, small, eyeAt) {
       show = smoothstep(16.0, 40.0, d) * (1.0 - smoothstep(330.0, 480.0, d));
       // Only while its roof is in plain view: "seen" says so at four moments, and it fades in between.
       float at = clamp((time - 2.5) / 0.35, 0.0, 3.0);
-      show *= smoothstep(0.35, 1.0, dot(seen, max(vec4(0.0), 1.0 - abs(at - vec4(0.0, 1.0, 2.0, 3.0)))));
+      show *= smoothstep(0.35, 1.0, dot(seen, max(vec4(0.0), 1.0 - abs(at - vec4(0.0, 1.0, 2.0, 3.0))))) * (1.0 - smoothstep(4.2, 4.8, time));
       vUv = (vec2(mod(place.w, 4.0), floor(place.w / 4.0)) + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 1.0 / 22.0);
       vUv.y = 1.0 - vUv.y;
       gl_Position = projectionMatrix * p;

@@ -3,7 +3,7 @@
 // are soft, so the enlarging doesn't show.
 
 import { THREE, COMMON, screenPass } from "./shared.js";
-import { random, ramp } from "../intro.js";
+import { random, ramp, smooth as ease } from "../intro.js";
 
 const BASE = 1000, TOP = 2000; // height of the cloud layer
 
@@ -14,7 +14,7 @@ export function lightning(t) {
   return FLASHES.reduce((sum, [at, power]) => {
     const d = t - at;
     if (d < 0) return sum;
-    return sum + power * Math.min(1, d / 0.05) * (Math.exp(-d * 6.5) + 0.35 * Math.exp(-(((d - 0.2) / 0.08) ** 2)));
+    return sum + power * ease(Math.min(1, d / 0.13)) * (Math.exp(-d * 6) + 0.35 * Math.exp(-(((d - 0.2) / 0.08) ** 2)));
   }, 0);
 }
 
@@ -33,10 +33,10 @@ export function createStorm(renderer, W, H, dpr, small) {
 
   const uniforms = {
     noiseTex: { value: noise }, eye: { value: new THREE.Vector3() }, unproject: { value: new THREE.Matrix4() },
-    t: { value: 0 }, flash: { value: 0 }, bolt: { value: new THREE.Vector3(-330, 1480, 640) }, below: { value: 0 },
+    t: { value: 0 }, flash: { value: 0 }, bolt: { value: new THREE.Vector3(-330, 1480, 640) }, below: { value: 0 }, mist: { value: 0 },
   };
   const march = screenPass(/* glsl */ `
-    uniform sampler3D noiseTex; uniform vec3 eye, bolt; uniform mat4 unproject; uniform float t, flash, below;
+    uniform sampler3D noiseTex; uniform vec3 eye, bolt; uniform mat4 unproject; uniform float t, flash, below, mist;
     const vec3 MOON = vec3(0.12, 0.66, 0.74); // toward the moon: high, to the left
     const float BASE = ${BASE.toFixed(1)}, TOP = ${TOP.toFixed(1)};
     float n(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return texture(noiseTex, (i + f + 0.5) / ${N}.0).r; }
@@ -48,7 +48,7 @@ export function createStorm(renderer, W, H, dpr, small) {
       float f = 0.5 * n(q) + 0.28 * n(q * 2.13 + 3.1);
       float detail = 0.15 * n(q * 4.7) + (fine ? 0.085 * n(q * 10.3) : 0.042);
       float top = mix(0.34, 0.98, big);
-      float cover = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(top - 0.3, top, h));
+      float cover = smoothstep(0.0, 0.26, h) * (1.0 - smoothstep(top - 0.3, top, h));
       // Keep the air around the droplet clear, so it hangs in a gap between the towers.
       cover *= mix(1.0, smoothstep(140.0, 430.0, distance(p.xz, vec2(330.0, 190.0))), smoothstep(1330.0, 1480.0, p.y));
       return clamp((f + detail - mix(0.95, 0.42, cover)) * mix(7.5, 2.6, away), 0.0, 1.0); // far clouds are softer
@@ -68,7 +68,8 @@ export function createStorm(renderer, W, H, dpr, small) {
       for (int i = 0; i < ${small ? 38 : 54}; i++) {
         if (d > to || clear < 0.02) break;
         vec3 p = eye + dir * d;
-        float away = min(1.0, d / 1900.0), amount = cloud(p, d < 900.0, away);
+        float away = min(1.0, d / 1900.0), amount = cloud(p, d < 900.0, away) * smoothstep(0.0, 140.0, d); // nothing right against the lens
+        amount += mist * smoothstep(0.25, 0.75, n(p * 0.012) * 0.65 + n(p * 0.031) * 0.35) * smoothstep(0.0, 120.0, d);
         if (amount > 0.002) {
           float h = (p.y - BASE) / (TOP - BASE);
           // How much cloud stands between this point and the moon.
@@ -115,13 +116,15 @@ export function createStorm(renderer, W, H, dpr, small) {
       uniforms.t.value = t;
       uniforms.flash.value = lightning(t);
       uniforms.below.value = ramp(t, 1.1, 1.9);
+      // A soft bank of mist on the way down: it gathers, hides the change to the city, and thins out again.
+      uniforms.mist.value = 0.045 * ease(ramp(t, 1.1, 1.65)) * (1 - ease(ramp(t, 1.65, 2.3)));
       uniforms.eye.value.copy(camera.position);
       uniforms.unproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
       if (bolt) {
         const d = t - FLASHES[0][0];
-        bolt.visible = d > 0 && d < 0.5;
-        bolt.material.uniforms.power.value = Math.min(1, d / 0.03) * Math.exp(-d * 8);
-        bolt.material.uniforms.reach.value = ramp(d, 0, 0.07);
+        bolt.visible = d > 0 && d < 0.6;
+        bolt.material.uniforms.power.value = ease(Math.min(1, d / 0.08)) * Math.exp(-d * 7) * (1 - ease(ramp(d, 0.35, 0.6)));
+        bolt.material.uniforms.reach.value = ramp(d, 0, 0.1);
       }
       renderer.setRenderTarget(target);
       renderer.clear();

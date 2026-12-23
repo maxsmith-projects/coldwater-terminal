@@ -46,7 +46,7 @@ export function createSplash(small, shared) {
   };
 
   // The crown: a sheet wrapped around in a circle. x of the plane is the angle, y the height.
-  add(new THREE.PlaneGeometry(1, 1, small ? 140 : 260, small ? 14 : 26), /* glsl */ `
+  add(new THREE.PlaneGeometry(1, 1, small ? 280 : 400, small ? 14 : 26), /* glsl */ `
     uniform float since; varying vec3 vWorld, vNormal; varying vec2 vAt;
     vec3 sheet(float a, float v) {
       float wobble = 0.06 * sin(a * 5.0 + 1.0) + 0.035 * sin(a * 11.0 - since * 3.0), f = finger(a);
@@ -68,7 +68,7 @@ export function createSplash(small, shared) {
       float lip = smoothstep(0.86, 1.0, vAt.y), foot = exp(-vAt.y * 12.0);
       vec3 c = water(n, toEye, 0.4 + 0.6 * lip) + (ICE * 0.5 + FROST * 0.15) * (lip * 0.55 + foot * 0.3);
       float edge = pow(1.0 - abs(dot(n, toEye)), 2.0);
-      gl_FragColor = vec4(c, clamp(0.72 + 0.4 * edge + 0.4 * lip + 0.3 * foot, 0.0, 1.0) * smoothstep(0.0, 0.03, since));
+      gl_FragColor = vec4(c, clamp(0.72 + 0.4 * edge + 0.4 * lip + 0.3 * foot, 0.0, 1.0) * smoothstep(0.0, 0.03, since) * smoothstep(0.2, 1.0, distance(eye, vWorld))); // thins out as the lens passes through
     }`, { transparent: true, side: THREE.DoubleSide, forceSinglePass: false }); // far side first, then the near side
 
   // The beads: perfect little spheres of water thrown from the rim, drawn as flat discs shaded to look round.
@@ -86,6 +86,7 @@ export function createSplash(small, shared) {
       float r = radiusAt(born) * 1.18, out1 = 0.9 + 1.5 * seed.w, up = 2.2 + 3.4 * seed.y * (1.0 - 0.5 * seed.z);
       vec3 p = vec3(cos(a), 0.0, sin(a)) * (r + out1 * max(age, 0.0)) + vec3(0.0, heightAt(born) * 0.95 + up * age - 4.4 * age * age, 0.0);
       float size = 0.018 + 0.085 * pow(fract(seed.w * 7.31), 4.0) + 0.02 * seed.y;
+      size *= smoothstep(0.0, 0.09, age) * smoothstep(0.0, 0.12, p.y); // each one swells out of the rim
       show = step(0.0, age) * step(0.0, p.y);
       vAt = position.xy; vWorld = p;
       vec4 v = viewMatrix * vec4(p, 1.0); v.xy += position.xy * size * show;

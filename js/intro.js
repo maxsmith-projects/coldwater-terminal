@@ -578,6 +578,8 @@ function play(stage) {
   // The live blur is only for wide screens that are keeping up; it's too slow for phones.
   function crossFade() {
     const k = smooth(ramp(t, EXIT + 0.2, END));
+    const button = overlay.querySelector(".intro-skip");
+    if (button) { button.style.animation = "none"; button.style.opacity = 0.62 * (1 - smooth(ramp(t, EXIT, EXIT + 0.4))); }
     for (const layer of overlay.querySelectorAll("canvas")) {
       layer.style.opacity = 1 - k;
       layer.style.transform = `scale(${1 + 0.04 * smooth(ramp(t, EXIT, END))})`;
@@ -791,7 +793,7 @@ export function makeTitle(W, H, dpr, small, font, middle = 0.47) { // middle: ho
   for (let i = 0; i < w1 * h1; i++) if (data[i * 4 + 3] > 128) inside.push([(i % w1) + x / dpr, Math.floor(i / w1) + y / dpr]);
 
   const baseline = firstY + (lines.length - 1) * lineHeight;
-  return { levels, x, y, width, height, inside, baseline, left: x / dpr + pad, right: W - x / dpr - pad, below: baseline + (small ? 44 : 56) };
+  return { levels, x, y, width, height, inside, plain: { pixels: data, w: w1, h: h1 }, baseline, left: x / dpr + pad, right: W - x / dpr - pad, below: baseline + (small ? 44 : 56) };
 }
 
 // The fine pieces that carry the chart into the name. Starts and landings both run
