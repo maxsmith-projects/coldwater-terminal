@@ -10,7 +10,8 @@
 //   Both share play(): the clock, skipping, the name, the facts row and the cross-fade.
 // - Every position is worked out from the clock `t` (in seconds), never from the
 //   frame before, so it looks the same at 60Hz and 120Hz.
-// - Any click, tap or key skips it. Any error removes it.
+// - Any click, tap or key skips it, except on the Sound button. Any error removes it.
+// - The 3D film has sound (js/intro3d/sound.js), off until the visitor turns it on.
 
 import { loadMarket, getMarket } from "./data.js";
 import { displaySymbol, formatPct, directionOf } from "./format.js";
@@ -58,13 +59,17 @@ export const between = (a, b) => a + random() * (b - a);
 const root = document.documentElement;
 if (root.classList.contains("intro-on")) start();
 
-// "Replay intro" in the footer: a refresh plays the intro, and the page stays on the same tab.
+// "Replay intro" in the footer. It plays right here, without a refresh, because browsers
+// only allow sound that starts from a click, and a refresh would forget the click.
 document.getElementById("replay-intro")?.addEventListener("click", () => {
+  if (root.classList.contains("intro-on") || document.querySelector(".intro")) return;
   window.scrollTo({ top: 0, behavior: "instant" });
-  location.reload();
+  window.coverPage();
+  if (root.classList.contains("intro-on")) start(performance.now());
 });
 
-async function start() {
+async function start(since = 0) { // since: when the wait began. 0 is when the page opened.
+  seed = 7;
   // The Skip button is there from the start, even while the 3D files are still arriving.
   const button = document.createElement("button");
   button.type = "button";
@@ -73,15 +78,19 @@ async function start() {
   button.setAttribute("aria-label", "Skip intro");
   button.addEventListener("click", () => root.classList.remove("intro-on"));
   document.body.append(button);
+  let sound = null;
   try {
     if (!root.dataset.intro3d) return play(null, button);
+    sound = makeSound(); // before any waiting, or a click on "Replay intro" would no longer count
     loadMarket().catch(() => {}); // don't let the 3D wait delay the data
-    const stage = await load3D();
+    const stage = await load3D(since);
+    if (!stage) sound.close(); // the 2D intro is silent
     // Skipped, or the safety net in index.html already showed the dashboard.
-    if (!root.classList.contains("intro-on")) { button.remove(); return stage?.dispose(); }
-    play(stage, button);
+    if (!root.classList.contains("intro-on")) { button.remove(); sound.close(); return stage?.dispose(); }
+    play(stage, button, stage && sound);
   } catch (err) {
     console.error("Intro skipped:", err);
+    sound?.close();
     document.querySelector(".intro")?.remove();
     button.remove();
     root.classList.remove("intro-on");
@@ -90,9 +99,9 @@ async function start() {
 
 // Gives the 3D version 0.8 seconds to download. Returns null (so 2D plays) if it is
 // late, fails, or the speed test inside createStage() says this device is too slow.
-async function load3D() {
+async function load3D(since) {
   const forced = root.dataset.intro3d === "forced";
-  const limit = forced ? 2500 : Math.min(800, 2500 - performance.now());
+  const limit = forced ? 2500 : Math.min(800, 2500 - (performance.now() - since));
   const waiting = new AbortController();
   const skip = () => root.classList.remove("intro-on");
   for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, skip, { signal: waiting.signal });
@@ -108,7 +117,62 @@ async function load3D() {
   }
 }
 
-function play(stage, button) {
+// The Sound button and what it switches. With sound off nothing is created or downloaded.
+// The choice is remembered. If the browser blocks sound until a tap, the button shows "off".
+function makeSound() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "intro-sound";
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="speaker" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="waves" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.7a7.5 7.5 0 0 1 0 10.6"/><path class="muted" d="m16 9.5 5 5m0-5-5 5"/></svg>Sound`;
+  let ctx = null, player = null, loading = null, on = false;
+  const show = (value) => { on = value; button.setAttribute("aria-pressed", value); };
+  const remember = (value) => { try { localStorage.setItem("intro-sound", value); } catch {} }; // private windows may refuse
+
+  function open() {
+    const mine = ctx ??= new AudioContext();
+    mine.onstatechange = () => { if (mine === ctx && mine.state === "running") show(true); };
+    mine.resume().catch(() => {});
+  }
+  // Runs with the film, not before, so making the soundtrack can't slow down the 3D speed test.
+  const allowed = () => ctx?.state === "running";
+  async function load() {
+    const mine = loading = ctx;
+    try {
+      const { createPlayer } = await import("./intro3d/sound.js");
+      if (mine === ctx) player = createPlayer(mine);
+    } catch (err) { console.warn("Intro sound unavailable:", err); }
+  }
+  function close(fade = 0) { // fades out over `fade` ms, then hands the sound system back
+    const old = ctx;
+    player?.hush(fade / 1000);
+    ctx = player = null;
+    show(false);
+    if (old) setTimeout(() => old.close(), fade);
+  }
+
+  show(false);
+  button.addEventListener("pointerdown", (e) => e.stopPropagation()); // a tap here must not skip the film
+  button.addEventListener("click", () => {
+    remember(on ? "off" : "on");
+    if (on) return close(150);
+    open();
+    show(true);
+  });
+  let wanted = null;
+  try { wanted = localStorage.getItem("intro-sound"); } catch {}
+  if (wanted === "on") open();
+  return {
+    button, close,
+    follow(t) {
+      if (allowed() && loading !== ctx) load();
+      player?.follow(t);
+    },
+    preparing: () => allowed() && !player?.ready,
+    pause: (paused) => (paused ? ctx?.suspend() : ctx?.resume())?.catch(() => {}),
+  };
+}
+
+function play(stage, button, sound = null) {
   const { TITLE, READY, EXIT, END, FOCUS = TITLE + 0.3 } = stage?.times ?? TIMES_2D; // FOCUS: when the name starts to appear
   loadMarket().catch(() => {}); // start the download now; main.js shows any error
   let config = null;
@@ -126,6 +190,7 @@ function play(stage, button) {
   if (stage) overlay.prepend(stage.canvas); // the 3D picture; the canvas above it holds the name and facts
   for (const c of overlay.children) c.setAttribute("aria-hidden", "true");
   button.addEventListener("click", () => skip());
+  if (sound) overlay.append(sound.button);
   overlay.append(button);
   document.body.append(overlay);
 
@@ -173,9 +238,11 @@ function play(stage, button) {
     if (last === null) { last = now; startedAt = now; }
     const ms = now - last;
     last = now;
-    t += (Math.min(ms, 50) / 1000) * (freeze === null ? stage?.pace(t) ?? 1 : 0); // after a hiccup, carry on smoothly instead of jumping
+    const wait = t === 0 && now - startedAt < 1500 && sound?.preparing(); // the soundtrack, or the thunder would be missed
+    t += (Math.min(ms, 50) / 1000) * (freeze === null && !wait ? stage?.pace(t) ?? 1 : 0); // after a hiccup, carry on smoothly instead of jumping
     if (freeze !== null) t = Number(freeze);
     else if (t >= END || now - startedAt > (END + 4) * 1000) return remove();
+    if (freeze === null) sound?.follow(t);
     if (stage?.failed) skip();
     if (stage && freeze === null && t > 0 && tooSlow(ms)) {
       cancelAnimationFrame(frameId); // hold the last picture, so the fade itself is smooth
@@ -218,6 +285,7 @@ function play(stage, button) {
   function remove() {
     cancelAnimationFrame(frameId);
     events.abort();
+    sound?.close();
     stage?.dispose();
     overlay.remove();
     root.classList.remove("intro-on");
@@ -228,6 +296,7 @@ function play(stage, button) {
   function leave(fade) { // fades to the dashboard, in ms
     if (skipped) return;
     skipped = true;
+    sound?.close(fade);
     overlay.style.transition = `opacity ${fade}ms var(--ease)`;
     overlay.classList.add("is-skipped");
     setTimeout(remove, fade + 20);
@@ -235,7 +304,12 @@ function play(stage, button) {
 
   const listen = { signal: events.signal };
   overlay.addEventListener("pointerdown", skip, listen);
-  window.addEventListener("keydown", skip, { ...listen, capture: true });
+  window.addEventListener("keydown", (e) => {
+    // Moving to a button, pressing the Sound button and changing the volume don't skip.
+    if (/^(Tab|Shift|AudioVolume.*)$/.test(e.key) || (sound?.button === e.target && /^(Enter| )$/.test(e.key))) return;
+    skip();
+  }, { ...listen, capture: true });
+  document.addEventListener("visibilitychange", () => sound?.pause(document.hidden), listen); // the film stops in a hidden tab, so the sound does too
   window.addEventListener("resize", () => { if (window.innerWidth !== W) skip(); }, listen); // e.g. phone rotated
   window.addEventListener("pagehide", remove, listen); // or the back button could bring back a half-played intro
   frameId = requestAnimationFrame(frame);
@@ -604,7 +678,7 @@ function play(stage, button) {
   // The live blur is only for wide screens that are keeping up; it's too slow for phones.
   function crossFade() {
     const k = smooth(ramp(t, EXIT + 0.2, END));
-    button.style.opacity = 1 - smooth(ramp(t, EXIT, EXIT + 0.4));
+    for (const b of overlay.querySelectorAll("button")) b.style.opacity = 1 - smooth(ramp(t, EXIT, EXIT + 0.4));
     for (const layer of overlay.querySelectorAll("canvas")) {
       layer.style.opacity = 1 - k;
       layer.style.transform = `scale(${1 + 0.04 * smooth(ramp(t, EXIT, END))})`;

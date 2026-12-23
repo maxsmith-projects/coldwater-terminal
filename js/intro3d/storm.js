@@ -9,7 +9,7 @@ const BASE = 1000, TOP = 2000; // height of the cloud layer
 
 // Two soft flickers and a faint third: [time, strength]. For people sensitive to flashing, never
 // more than two in any second, and each is a single pulse. The first one has the bolt.
-const FLASHES = [[0.62, 1], [1.12, 0.6], [1.72, 0.32]];
+export const FLASHES = [[0.62, 1], [1.12, 0.6], [1.72, 0.32]];
 // Each flash is quick to rise and slow to die.
 export function lightning(t) {
   return FLASHES.reduce((sum, [at, power]) => {

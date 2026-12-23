@@ -11,7 +11,7 @@ import { createOcean } from "./ocean.js";
 
 const TOO_SLOW = 11; // ms per frame in the speed test; 60fps allows 16.7
 const CITY = 1.55; // when the first of the city can be seen through the clouds
-const DIVE = 5.88, UNDER = 6.2; // the lens starts to go under, and is fully under
+export const DIVE = 5.88, UNDER = 6.2; // the lens starts to go under, and is fully under
 
 // ---------- The camera: one unbroken move ----------
 // The droplet falls to the point (0, 0, 0), on Wall Street at Broad Street. The camera's

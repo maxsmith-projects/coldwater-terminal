@@ -30,31 +30,35 @@
       var how = (performance.getEntriesByType("navigation")[0] || {}).type;
       var params = new URLSearchParams(location.search);
       var forced = params.has("intro"), version = params.get("intro");
-      if (!forced && how === "back_forward") return;
-      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      var root = document.documentElement;
-      root.classList.add("intro-on");
-      // Safety net: if intro.js hasn't started in 3 seconds, show the dashboard.
-      setTimeout(function () {
-        if (!document.querySelector(".intro")) root.classList.remove("intro-on");
-      }, 3000);
+      var safety;
+      window.coverPage = function () { // "Replay intro" calls this too
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        var root = document.documentElement;
+        root.classList.add("intro-on");
+        // Safety net: if intro.js hasn't started in 3 seconds, show the dashboard.
+        clearTimeout(safety);
+        safety = setTimeout(function () {
+          if (!document.querySelector(".intro")) root.classList.remove("intro-on");
+        }, 3000);
 
-      var net = navigator.connection || {};
-      var try3d = version === "3d" || (version !== "2d" && window.WebGL2RenderingContext && !net.saveData &&
-        !/2g|3g/.test(net.effectiveType || "") && !(navigator.deviceMemory < 4) && !(navigator.hardwareConcurrency < 4));
-      if (!try3d) return;
-      root.dataset.intro3d = version === "3d" ? "forced" : "try";
-      // Start the 3D downloads now: js/intro.js gives them 0.8 seconds, then plays the 2D intro.
-      var map = JSON.parse(document.querySelector("script[type=importmap]").textContent);
-      Object.keys(map.integrity).concat(["stage", "shared", "storm", "city", "splash", "ocean", "whale", "name"].map(function (name) {
-        return "js/intro3d/" + name + ".js";
-      })).forEach(function (url) {
-        var link = document.createElement("link");
-        link.rel = "modulepreload";
-        link.href = url;
-        if (map.integrity[url]) link.integrity = map.integrity[url];
-        document.head.append(link);
-      });
+        var net = navigator.connection || {};
+        var try3d = version === "3d" || (version !== "2d" && window.WebGL2RenderingContext && !net.saveData &&
+          !/2g|3g/.test(net.effectiveType || "") && !(navigator.deviceMemory < 4) && !(navigator.hardwareConcurrency < 4));
+        if (!try3d || root.dataset.intro3d) return; // or already downloading, before a replay
+        root.dataset.intro3d = version === "3d" ? "forced" : "try";
+        // Start the 3D downloads now: js/intro.js gives them 0.8 seconds, then plays the 2D intro.
+        var map = JSON.parse(document.querySelector("script[type=importmap]").textContent);
+        Object.keys(map.integrity).concat(["stage", "shared", "storm", "city", "splash", "ocean", "whale", "name"].map(function (name) {
+          return "js/intro3d/" + name + ".js";
+        })).forEach(function (url) {
+          var link = document.createElement("link");
+          link.rel = "modulepreload";
+          link.href = url;
+          if (map.integrity[url]) link.integrity = map.integrity[url];
+          document.head.append(link);
+        });
+      };
+      if (forced || how !== "back_forward") window.coverPage();
     })();
   </script>
   <script type="module" src="js/intro.js"></script>
